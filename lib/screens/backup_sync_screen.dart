@@ -175,6 +175,18 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
     }
   }
 
+  String? _formatSavedUri(Uri? uri) {
+    if (uri == null) return null;
+    if (uri.scheme == 'file') {
+      try {
+        final filePath = uri.toFilePath();
+        if (filePath.isNotEmpty) return filePath;
+      } catch (_) {}
+    }
+    final raw = uri.toString();
+    return raw.isNotEmpty ? raw : null;
+  }
+
   /// Eksport do publicznego folderu telefonu za pomocą systemowego okna "Zapisz jako" (SAF)
   Future<void> _handleExportWithPicker() async {
     setState(() => _isLoading = true);
@@ -184,11 +196,12 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
 
       String? savedUserPath;
       try {
-        savedUserPath = await FilePicker.saveFile(
+        final Uri? savedUri = await FilePicker.saveFile(
           dialogTitle: 'Zapisz kopię bazy MedPlaner (np. w Pobrane)',
           fileName: DatabaseService.backupFileName,
           bytes: exportResult.bytes,
         );
+        savedUserPath = _formatSavedUri(savedUri);
       } catch (_) {}
 
       await _scanLocalBackups();
@@ -330,11 +343,12 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
 
       String? savedUserPath;
       try {
-        savedUserPath = await FilePicker.saveFile(
+        final Uri? savedUri = await FilePicker.saveFile(
           dialogTitle: 'Zapisz kopię JSON MedPlaner',
           fileName: fileName,
           bytes: bytes,
         );
+        savedUserPath = _formatSavedUri(savedUri);
       } catch (_) {}
 
       final tempDir = await getTemporaryDirectory();

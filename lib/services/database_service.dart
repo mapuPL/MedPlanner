@@ -1689,11 +1689,11 @@ class DatabaseService {
         ? profileTherapies.map((t) => t.id).toSet()
         : config.selectedTherapyIds.where((id) => profileTherapies.any((t) => t.id == id)).toSet();
 
-    final scopedTherapies = profileTherapies.where((t) => selectedSet.has(t.id)).toList();
+    final scopedTherapies = profileTherapies.where((t) => selectedSet.contains(t.id)).toList();
     final therapyMap = {for (final t in scopedTherapies) t.id: t};
 
     final allMeds = await getAllMedications();
-    final scopedMeds = allMeds.where((m) => selectedSet.has(m.therapyId)).toList();
+    final scopedMeds = allMeds.where((m) => selectedSet.contains(m.therapyId)).toList();
     final medMap = {for (final m in scopedMeds) m.id: m};
     final scopedMedIds = medMap.keys.toSet();
 
@@ -1708,7 +1708,7 @@ class DatabaseService {
 
     for (final row in logRows) {
       final log = DoseLog.fromMap(row);
-      if (!selectedSet.has(log.therapyId) && !scopedMedIds.contains(log.medicationId)) continue;
+      if (!selectedSet.contains(log.therapyId) && !scopedMedIds.contains(log.medicationId)) continue;
       final th = therapyMap[log.therapyId];
       if (th != null && !th.isActive && log.status != DoseStatus.taken && log.status != DoseStatus.skipped) {
         continue;

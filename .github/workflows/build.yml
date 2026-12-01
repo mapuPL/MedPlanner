@@ -67,6 +67,9 @@ jobs:
       - name: Pobranie zależności Flutter (pub get)
         run: flutter pub get
 
+      - name: Analiza statyczna kodu Dart (flutter analyze)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
       - name: Odczytaj odciski certyfikatów SHA-1 i SHA-256 dla Google Sign-In
         run: |
           echo "================================================================================"
