@@ -82,7 +82,7 @@ class PdfReportService {
         footer: (ctx) => pw.Container(
           margin: const pw.EdgeInsets.only(top: 10),
           padding: const pw.EdgeInsets.only(top: 6),
-          decoration: const pw.BoxDecoration(
+          decoration: pw.BoxDecoration(
             border: pw.Border(top: pw.BorderSide(color: _slate200, width: 0.7)),
           ),
           child: pw.Row(
@@ -271,7 +271,7 @@ class PdfReportService {
     return pw.Container(
       width: double.infinity,
       padding: const pw.EdgeInsets.only(bottom: 4),
-      decoration: const pw.BoxDecoration(
+      decoration: pw.BoxDecoration(
         border: pw.Border(bottom: pw.BorderSide(color: _brandTeal, width: 1.2)),
       ),
       child: pw.Text(
@@ -309,7 +309,7 @@ class PdfReportService {
         children: [
           pw.Container(
             padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: const pw.BoxDecoration(
+            decoration: pw.BoxDecoration(
               color: _slate50,
               borderRadius: pw.BorderRadius.vertical(top: pw.Radius.circular(6)),
             ),
@@ -337,7 +337,7 @@ class PdfReportService {
           else
             pw.Table(
               border: pw.TableBorder.symmetric(
-                inside: const pw.BorderSide(color: _slate200, width: 0.5),
+                inside: pw.BorderSide(color: _slate200, width: 0.5),
               ),
               columnWidths: const {
                 0: pw.FlexColumnWidth(2.6),

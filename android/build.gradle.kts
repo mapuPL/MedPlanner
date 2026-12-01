@@ -1,4 +1,6 @@
 import com.android.build.api.dsl.LibraryExtension
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 allprojects {
     repositories {
@@ -21,6 +23,15 @@ subprojects {
             extensions.findByType(LibraryExtension::class.java)?.let { androidLib ->
                 if ((androidLib.compileSdk ?: 0) < 36) {
                     androidLib.compileSdk = 36
+                }
+                androidLib.compileOptions {
+                    sourceCompatibility = JavaVersion.VERSION_17
+                    targetCompatibility = JavaVersion.VERSION_17
+                }
+            }
+            tasks.withType(KotlinCompile::class.java).configureEach {
+                compilerOptions {
+                    jvmTarget.set(JvmTarget.JVM_17)
                 }
             }
         }

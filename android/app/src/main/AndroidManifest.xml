@@ -1,5 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.example.medplaner">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Uprawnienia do powiadomień i dokładnych alarmów -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>

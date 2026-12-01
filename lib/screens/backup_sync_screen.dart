@@ -380,14 +380,18 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
         dialogTitle: 'Wybierz plik kopii JSON MedPlaner',
         type: FileType.custom,
         allowedExtensions: const ['json'],
-        withData: true,
       );
 
       if (picked == null) return;
 
       String jsonStr;
-      if (picked.bytes != null) {
-        jsonStr = utf8.decode(picked.bytes!);
+      Uint8List? pickedBytes;
+      try {
+        pickedBytes = await picked.readAsBytes();
+      } catch (_) {}
+
+      if (pickedBytes != null && pickedBytes.isNotEmpty) {
+        jsonStr = utf8.decode(pickedBytes);
       } else if (picked.path != null) {
         jsonStr = await File(picked.path!).readAsString();
       } else {
