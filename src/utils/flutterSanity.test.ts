@@ -218,6 +218,11 @@ test('Plugin API usage matches pinned pubspec.yaml versions', () => {
   assert.match(pubspec, /archive:\s*\^4\.4\.0/, 'pubspec.yaml must pin archive: ^4.4.0+');
 
   const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/build.yml'), 'utf8');
+  assert.match(workflow, /FORCE_JAVASCRIPT_ACTIONS_TO_NODE24:\s*['"]?true['"]?/);
+  assert.match(workflow, /actions\/checkout@v6/);
+  assert.match(workflow, /actions\/setup-java@v5/);
+  assert.match(workflow, /actions\/upload-artifact@v6/);
+  assert.equal(/actions\/(checkout|setup-java|upload-artifact)@v4\b/.test(workflow), false, 'Deprecated Node 20 GitHub Actions must not remain in build.yml');
   assert.match(workflow, /flutter analyze --no-fatal-infos --no-fatal-warnings/);
   assert.match(workflow, /flutter build apk --release/);
   assert.match(workflow, /flutter build appbundle --release/);

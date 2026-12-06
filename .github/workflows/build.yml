@@ -14,13 +14,15 @@ jobs:
   build:
     name: Build Flutter Android APK & AAB
     runs-on: ubuntu-latest
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
 
     steps:
       - name: Pobierz kod repozytorium (Checkout)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Konfiguracja Java (JDK 17)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -95,7 +97,7 @@ jobs:
         run: flutter build appbundle --release
 
       - name: Zapisz plik APK jako artefakt
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: medplaner-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
@@ -103,7 +105,7 @@ jobs:
           retention-days: 14
 
       - name: Zapisz plik App Bundle (AAB) jako artefakt
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: medplaner-release-aab
           path: build/app/outputs/bundle/release/app-release.aab
