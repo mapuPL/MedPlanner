@@ -214,8 +214,10 @@ test('Plugin API usage matches pinned pubspec.yaml versions', () => {
   );
 
   const pubspec = fs.readFileSync(path.join(ROOT, 'pubspec.yaml'), 'utf8');
-  assert.match(pubspec, /image:\s*\^4\.11\.1/, 'pubspec.yaml must pin image: ^4.11.1+');
-  assert.match(pubspec, /archive:\s*\^4\.4\.0/, 'pubspec.yaml must pin archive: ^4.4.0+');
+  assert.match(pubspec, /pdf:\s*['"]>=3\.11\.1 <3\.13\.0['"]/, 'pubspec.yaml must cap pdf below 3.13.0 for xml ^6.5.0 compatibility');
+  assert.match(pubspec, /printing:\s*['"]>=5\.14\.2 <5\.15\.0['"]/, 'pubspec.yaml must cap printing below 5.15.0 for pdf <3.13.0 compatibility');
+  assert.match(pubspec, /image:\s*['"]>=4\.5\.4 <4\.11\.0['"]/, 'pubspec.yaml must cap image below 4.11.0 to avoid decodeLazy / archive 4.4 conflict');
+  assert.equal(/archive:\s*\^4\.4\.0/.test(pubspec), false, 'archive ^4.4.0 conflicts with pdf <3.13.1');
 
   const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/build.yml'), 'utf8');
   assert.match(workflow, /FORCE_JAVASCRIPT_ACTIONS_TO_NODE24:\s*['"]?true['"]?/);
