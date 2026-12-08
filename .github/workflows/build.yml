@@ -34,19 +34,26 @@ jobs:
 
       - name: Przygotowanie platformy Android i zgodności JVM
         run: |
-          # Jeśli w repozytorium brakuje wrappera Gradle lub settings.gradle.kts, Flutter wygeneruje je automatycznie
+          # Jeśli w repozytorium brakuje wrappera Gradle lub settings.gradle.kts, wygeneruj brakującą otoczkę w katalogu tymczasowym
+          # (dzięki temu flutter create nie nadpisuje test/widget_test.dart ani istniejących plików projektu)
           if [ ! -f "android/gradlew" ] || ( [ ! -f "android/settings.gradle.kts" ] && [ ! -f "android/settings.gradle" ] ); then
-            echo "Inicjalizacja brakującej otoczki Android..."
-            if [ -d "android/app/src/main/res" ]; then
-              mkdir -p /tmp/custom_res
-              cp -r android/app/src/main/res/mipmap-* /tmp/custom_res/ 2>/dev/null || true
-            fi
-            flutter create . --platforms=android --org=com.example --project-name=medplaner
-            if [ -d "/tmp/custom_res" ]; then
-              mkdir -p android/app/src/main/res
-              cp -r /tmp/custom_res/mipmap-* android/app/src/main/res/ 2>/dev/null || true
-              rm -rf /tmp/custom_res
-            fi
+            echo "Inicjalizacja brakującej otoczki Android w katalogu tymczasowym..."
+            ROOT_DIR="$(pwd)"
+            rm -rf /tmp/android_scaffold
+            flutter create /tmp/android_scaffold --platforms=android --org=com.example --project-name=medplaner
+            mkdir -p "$ROOT_DIR/android"
+            (
+              cd /tmp/android_scaffold/android
+              find . -type f | while IFS= read -r f; do
+                dest="$ROOT_DIR/android/${f#./}"
+                if [ ! -e "$dest" ]; then
+                  mkdir -p "$(dirname "$dest")"
+                  cp -p "$f" "$dest"
+                fi
+              done
+            )
+            chmod +x "$ROOT_DIR/android/gradlew" || true
+            rm -rf /tmp/android_scaffold
           fi
 
           # Usuń ewentualne stare pliki Groovy, aby uniknąć konfliktu z Kotlin DSL (.kts)

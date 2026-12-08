@@ -100,7 +100,10 @@ function stripDartCommentsAndStrings(src: string): string {
   return out;
 }
 
-const dartFiles = collectDartFiles(path.join(ROOT, 'lib'));
+const dartFiles = [
+  ...collectDartFiles(path.join(ROOT, 'lib')),
+  ...collectDartFiles(path.join(ROOT, 'test')),
+];
 
 test('flutterFiles.ts stays 100% synchronized with disk files', () => {
   assert.ok(FLUTTER_PROJECT_FILES.length >= 30, 'Expected full Flutter file manifest');
@@ -225,9 +228,17 @@ test('Plugin API usage matches pinned pubspec.yaml versions', () => {
   assert.match(workflow, /actions\/setup-java@v5/);
   assert.match(workflow, /actions\/upload-artifact@v6/);
   assert.equal(/actions\/(checkout|setup-java|upload-artifact)@v4\b/.test(workflow), false, 'Deprecated Node 20 GitHub Actions must not remain in build.yml');
+  assert.match(workflow, /flutter create \/tmp\/android_scaffold --platforms=android/);
+  assert.equal(/flutter create \.\s+--platforms=android/.test(workflow), false, 'CI must not run flutter create . directly in repo root');
   assert.match(workflow, /flutter analyze --no-fatal-infos --no-fatal-warnings/);
   assert.match(workflow, /flutter build apk --release/);
   assert.match(workflow, /flutter build appbundle --release/);
+
+  const widgetTestPath = path.join(ROOT, 'test/widget_test.dart');
+  assert.ok(fs.existsSync(widgetTestPath), 'test/widget_test.dart must exist');
+  const widgetTest = fs.readFileSync(widgetTestPath, 'utf8');
+  assert.match(widgetTest, /MedPlanerApp/);
+  assert.equal(/\bMyApp\b/.test(widgetTest), false, 'test/widget_test.dart must not reference template MyApp');
 
   const appGradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle.kts'), 'utf8');
   assert.equal(/kotlinOptions\s*\{/.test(appGradle), false, 'Use compilerOptions instead of kotlinOptions');
