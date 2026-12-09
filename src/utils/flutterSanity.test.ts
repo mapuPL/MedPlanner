@@ -226,6 +226,7 @@ test('Plugin API usage matches pinned pubspec.yaml versions', () => {
   assert.match(workflow, /FORCE_JAVASCRIPT_ACTIONS_TO_NODE24:\s*['"]?true['"]?/);
   assert.match(workflow, /actions\/checkout@v6/);
   assert.match(workflow, /actions\/setup-java@v5/);
+  assert.match(workflow, /java-version:\s*'21'/);
   assert.match(workflow, /actions\/upload-artifact@v6/);
   assert.equal(/actions\/(checkout|setup-java|upload-artifact)@v4\b/.test(workflow), false, 'Deprecated Node 20 GitHub Actions must not remain in build.yml');
   assert.match(workflow, /flutter create \/tmp\/android_scaffold --platforms=android/);
