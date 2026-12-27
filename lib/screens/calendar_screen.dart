@@ -553,7 +553,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   String _statusSemanticLabel(DayScheduleStatus status) {
     switch (status) {
-      case DayScheduleStatus.complete:
+      case DayScheduleStatus.completed:
         return 'wszystkie dawki przyjęte';
       case DayScheduleStatus.partial:
         return 'część dawek przyjęta';
