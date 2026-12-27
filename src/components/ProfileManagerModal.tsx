@@ -137,11 +137,11 @@ export const ProfileManagerModal: React.FC<ProfileManagerModalProps> = ({
     e.preventDefault();
     const trimmed = newName.trim();
     if (!trimmed) {
-      setAddError('Wpisz imię lub nazwę profilu.');
+      setAddError('Wpisz imię lub nazwę osoby.');
       return;
     }
     if (isDuplicateProfileName(trimmed, profiles)) {
-      setAddError(`Profil o nazwie "${trimmed}" już istnieje.`);
+      setAddError(`Osoba o nazwie "${trimmed}" już istnieje.`);
       return;
     }
     const created = onCreateProfile({
@@ -153,7 +153,7 @@ export const ProfileManagerModal: React.FC<ProfileManagerModalProps> = ({
     setNewRelation('Rodzina');
     setNewColor(PROFILE_COLOR_PALETTE[(profiles.length + 1) % PROFILE_COLOR_PALETTE.length]);
     setAddError('');
-    setManagerNotice(`Dodano profil: ${created.name}`);
+    setManagerNotice(`Dodano osobę: ${created.name}`);
   };
 
   const startEdit = (profile: FamilyProfile) => {
@@ -170,11 +170,11 @@ export const ProfileManagerModal: React.FC<ProfileManagerModalProps> = ({
     if (!editingProfileId) return;
     const trimmed = editName.trim();
     if (!trimmed) {
-      setEditError('Nazwa profilu nie może być pusta.');
+      setEditError('Imię lub nazwa osoby nie może być pusta.');
       return;
     }
     if (isDuplicateProfileName(trimmed, profiles, editingProfileId)) {
-      setEditError(`Profil o nazwie "${trimmed}" już istnieje.`);
+      setEditError(`Osoba o nazwie "${trimmed}" już istnieje.`);
       return;
     }
     onUpdateProfile({
@@ -185,13 +185,13 @@ export const ProfileManagerModal: React.FC<ProfileManagerModalProps> = ({
     });
     setEditingProfileId(null);
     setEditError('');
-    setManagerNotice(`Zaktualizowano profil: ${trimmed}`);
+    setManagerNotice(`Zaktualizowano osobę: ${trimmed}`);
   };
 
   const startDelete = (profile: FamilyProfile) => {
     setEditingProfileId(null);
     if (profiles.length <= 1) {
-      setManagerNotice('Musi pozostać co najmniej jeden profil w systemie.');
+      setManagerNotice('Musi pozostać co najmniej jedna osoba w aplikacji.');
       return;
     }
     const remaining = profiles.filter((p) => p.id !== profile.id);
@@ -225,17 +225,17 @@ export const ProfileManagerModal: React.FC<ProfileManagerModalProps> = ({
             </div>
             <div>
               <h2 id="profile-manager-title" className="font-extrabold text-slate-900 text-base">
-                Użytkownicy i Profile
+                Osoby i bliscy
               </h2>
-              <p className="text-[11px] text-slate-500">
-                Dodawaj, edytuj i bezpiecznie zarządzaj profilami domowników
+              <p className="text-xs text-slate-500">
+                Dodawaj, edytuj i bezpiecznie zarządzaj osobami w aplikacji
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Zamknij zarządzanie profilami"
+            aria-label="Zamknij zarządzanie osobami"
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
           >
             <X className="w-4 h-4" />
@@ -263,16 +263,16 @@ export const ProfileManagerModal: React.FC<ProfileManagerModalProps> = ({
                 <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
                 <div>
                   <h3 className="text-sm font-extrabold text-slate-900">
-                    Usunąć profil „{deletingProfile.name}”?
+                    Usunąć osobę „{deletingProfile.name}”?
                   </h3>
                   {deletingCounts.therapyCount === 0 && deletingCounts.medCount === 0 ? (
                     <p className="text-xs text-slate-600 mt-1">
-                      Ten profil nie ma przypisanych terapii ani leków. Operacja usunie sam profil.
+                      Ta osoba nie ma przypisanych terapii ani leków. Operacja usunie sam wpis osoby.
                     </p>
                   ) : (
                     <p className="text-xs text-slate-700 mt-1 tabular-nums">
-                      Ten profil ma przypisane terapie ({deletingCounts.therapyCount}) oraz leki (
-                      {deletingCounts.medCount}). Zdecyduj, co zrobić z jego danymi:
+                      Ta osoba ma przypisane terapie ({deletingCounts.therapyCount}) oraz leki (
+                      {deletingCounts.medCount}). Zdecyduj, co zrobić z jej danymi:
                     </p>
                   )}
                 </div>
@@ -290,7 +290,7 @@ export const ProfileManagerModal: React.FC<ProfileManagerModalProps> = ({
                     />
                     <div className="flex-1 space-y-2">
                       <span className="text-xs font-bold text-slate-900 block">
-                        Przenieś terapie i leki na inny profil
+                        Przenieś terapie i leki do innej osoby
                       </span>
                       {deleteMode === 'transfer' && (
                         <select
@@ -318,9 +318,9 @@ export const ProfileManagerModal: React.FC<ProfileManagerModalProps> = ({
                     />
                     <div>
                       <span className="text-xs font-bold text-rose-700 block">
-                        Usuń profil wraz z powiązanymi terapiami i lekami
+                        Usuń osobę wraz z powiązanymi terapiami i lekami
                       </span>
-                      <span className="text-[11px] text-slate-500">
+                      <span className="text-xs text-slate-600">
                         Trwale usunie przypisane terapie, leki i powiązane wpisy dawek.
                       </span>
                     </div>
@@ -347,7 +347,7 @@ export const ProfileManagerModal: React.FC<ProfileManagerModalProps> = ({
                         hasData && deleteMode === 'transfer' ? transferTargetId : undefined,
                     });
                     setDeletingProfileId(null);
-                    setManagerNotice(`Usunięto profil: ${deletingProfile.name}`);
+                    setManagerNotice(`Usunięto osobę: ${deletingProfile.name}`);
                   }}
                   className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
                 >
@@ -425,12 +425,12 @@ export const ProfileManagerModal: React.FC<ProfileManagerModalProps> = ({
                         type="button"
                         onClick={() => setNewColor(hex)}
                         aria-label={`Wybierz kolor ${hex}`}
-                        className={`w-6 h-6 rounded-full flex items-center justify-center transition-transform ${
+                        className={`w-9 h-9 rounded-full flex items-center justify-center transition-transform ${
                           active ? 'ring-2 ring-offset-1 ring-slate-900 scale-105' : ''
                         }`}
                         style={{ backgroundColor: hex }}
                       >
-                        {active && <Check className="w-3.5 h-3.5 text-white" />}
+                        {active && <Check className="w-4 h-4 text-white" />}
                       </button>
                     );
                   })}
@@ -451,11 +451,11 @@ export const ProfileManagerModal: React.FC<ProfileManagerModalProps> = ({
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-extrabold text-slate-700">
-                Zapisane profile ({profiles.length})
+                Zapisane osoby ({profiles.length})
               </h3>
               {profiles.length <= 1 && (
-                <span className="text-[11px] text-slate-400">
-                  Ostatniego profilu nie można usunąć
+                <span className="text-xs text-slate-500">
+                  Ostatniej osoby nie można usunąć
                 </span>
               )}
             </div>
@@ -514,12 +514,12 @@ export const ProfileManagerModal: React.FC<ProfileManagerModalProps> = ({
                                 key={hex}
                                 type="button"
                                 onClick={() => setEditColor(hex)}
-                                className={`w-6 h-6 rounded-full flex items-center justify-center ${
+                                className={`w-9 h-9 rounded-full flex items-center justify-center ${
                                   active ? 'ring-2 ring-offset-1 ring-slate-900' : ''
                                 }`}
                                 style={{ backgroundColor: hex }}
                               >
-                                {active && <Check className="w-3.5 h-3.5 text-white" />}
+                                {active && <Check className="w-4 h-4 text-white" />}
                               </button>
                             );
                           })}
@@ -573,8 +573,8 @@ export const ProfileManagerModal: React.FC<ProfileManagerModalProps> = ({
                       <button
                         type="button"
                         onClick={() => startEdit(p)}
-                        title="Edytuj profil"
-                        aria-label={`Edytuj profil ${p.name}`}
+                        title="Edytuj osobę"
+                        aria-label={`Edytuj osobę ${p.name}`}
                         className="p-2 rounded-lg text-slate-500 hover:text-teal-700 hover:bg-teal-50 transition-colors"
                       >
                         <Pencil className="w-3.5 h-3.5" />
@@ -585,10 +585,10 @@ export const ProfileManagerModal: React.FC<ProfileManagerModalProps> = ({
                         disabled={!canDelete}
                         title={
                           canDelete
-                            ? 'Usuń profil'
-                            : 'Nie można usunąć ostatniego profilu w systemie'
+                            ? 'Usuń osobę'
+                            : 'Nie można usunąć ostatniej osoby w aplikacji'
                         }
-                        aria-label={`Usuń profil ${p.name}`}
+                        aria-label={`Usuń osobę ${p.name}`}
                         className={`p-2 rounded-lg transition-colors ${
                           canDelete
                             ? 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
@@ -644,11 +644,11 @@ export const QuickAddProfileModal: React.FC<QuickAddProfileModalProps> = ({
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) {
-      setError('Wpisz imię lub nazwę profilu.');
+      setError('Wpisz imię lub nazwę osoby.');
       return;
     }
     if (isDuplicateProfileName(trimmed, profiles)) {
-      setError(`Profil o nazwie "${trimmed}" już istnieje.`);
+      setError(`Osoba o nazwie "${trimmed}" już istnieje.`);
       return;
     }
     const created = onCreateProfile({
@@ -672,7 +672,7 @@ export const QuickAddProfileModal: React.FC<QuickAddProfileModalProps> = ({
           <div className="flex items-center gap-2">
             <UserPlus className="w-4 h-4 text-teal-700" />
             <h3 id="quick-profile-title" className="text-sm font-extrabold text-slate-900">
-              Nowy profil osoby
+              Nowa osoba
             </h3>
           </div>
           <button
@@ -738,12 +738,12 @@ export const QuickAddProfileModal: React.FC<QuickAddProfileModalProps> = ({
                     key={hex}
                     type="button"
                     onClick={() => setColor(hex)}
-                    className={`w-7 h-7 rounded-full flex items-center justify-center ${
+                    className={`w-9 h-9 rounded-full flex items-center justify-center ${
                       active ? 'ring-2 ring-offset-1 ring-slate-900' : ''
                     }`}
                     style={{ backgroundColor: hex }}
                   >
-                    {active && <Check className="w-3.5 h-3.5 text-white" />}
+                    {active && <Check className="w-4 h-4 text-white" />}
                   </button>
                 );
               })}

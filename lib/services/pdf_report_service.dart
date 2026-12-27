@@ -161,8 +161,8 @@ class PdfReportService {
                         ),
                       ),
                       pw.Text(
-                        'Skuteczność',
-                        style: const pw.TextStyle(fontSize: 8, color: PdfColors.white),
+                        'Przyjęte dawki',
+                        style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.white),
                       ),
                     ],
                   ),
@@ -297,7 +297,9 @@ class PdfReportService {
 
   pw.Widget _buildTherapyBlock(TherapyPdfTherapySummary th) {
     final pctStr = th.adherencePercentage != null ? '${th.adherencePercentage}%' : '—';
-    final statusBadge = th.isActive ? 'Aktywna' : 'Wstrzymana';
+    final statusBadge = th.isArchived
+        ? 'Zarchiwizowana'
+        : (th.isActive ? 'Aktywna' : 'Wstrzymana');
 
     return pw.Container(
       margin: const pw.EdgeInsets.only(bottom: 10),
@@ -324,7 +326,7 @@ class PdfReportService {
                   ),
                 ),
                 pw.Text(
-                  'Skuteczność: $pctStr (${th.totalTaken}/${th.totalScheduled})',
+                  'Przyjęte dawki: $pctStr (${th.totalTaken}/${th.totalScheduled})',
                   style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: _brandTeal),
                 ),
               ],
@@ -355,7 +357,7 @@ class PdfReportService {
                     _cellHeader('Aktualna dawka'),
                     _cellHeader('Godziny'),
                     _cellHeader('Przyjęte'),
-                    _cellHeader('Skuteczność'),
+                    _cellHeader('% przyjętych'),
                   ],
                 ),
                 ...th.medications.map((m) {

@@ -245,3 +245,208 @@ test('Plugin API usage matches pinned pubspec.yaml versions', () => {
   assert.equal(/kotlinOptions\s*\{/.test(appGradle), false, 'Use compilerOptions instead of kotlinOptions');
   assert.match(appGradle, /compilerOptions\s*\{/);
 });
+
+test('Stage 1 UX invariants hold across Flutter sources', () => {
+  for (const absPath of dartFiles) {
+    const rel = path.relative(ROOT, absPath).replace(/\\/g, '/');
+    const raw = fs.readFileSync(absPath, 'utf8');
+    if (rel !== 'lib/models/dose_log.dart') {
+      assert.equal(/Wziąłem/.test(raw), false, `${rel} must use neutral 'Przyjęte' instead of 'Wziąłem'`);
+    }
+    const lines = raw.split('\n');
+    lines.forEach((line, i) => {
+      if (/\bconst\s+(Expanded|Column|Row|Container|Padding|Center|AlertDialog|SnackBar|Text|Icon|SizedBox|InputDecoration|BoxDecoration|TextStyle|Wrap|Card|ListTile|RadioListTile|PopupMenuItem|ButtonSegment|ChoiceChip|ActionChip|FilterChip)\s*\(/.test(line)) {
+        let depth = 0;
+        let chunk = '';
+        for (let j = i; j < Math.min(lines.length, i + 40); j++) {
+          chunk += `${lines[j]}\n`;
+          for (const ch of lines[j]) {
+            if (ch === '(') depth++;
+            else if (ch === ')') depth--;
+          }
+          if (depth <= 0 && j > i) break;
+          if (depth === 0 && lines[j].includes('(') && lines[j].includes(')')) break;
+        }
+        assert.equal(
+          /\.shade\d+/.test(chunk),
+          false,
+          `${rel}:${i + 1} wraps a non-const Colors.*.shade* expression inside a const widget`,
+        );
+      }
+    });
+  }
+
+  const dbSrc = fs.readFileSync(path.join(ROOT, 'lib/services/database_service.dart'), 'utf8');
+  assert.match(dbSrc, /CREATE TABLE app_settings/);
+  assert.match(dbSrc, /CREATE TABLE IF NOT EXISTS app_settings/);
+  assert.match(dbSrc, /getOrCreateDefaultTherapy/);
+  assert.match(dbSrc, /getDeletionImpactForTherapy/);
+  assert.match(dbSrc, /loadSavedSelectedProfile/);
+
+  const notifSrc = fs.readFileSync(path.join(ROOT, 'lib/services/notification_service.dart'), 'utf8');
+  assert.match(notifSrc, /requestPermissionsOnStartup\s*=\s*false/);
+  assert.match(notifSrc, /areNotificationsEnabled/);
+  assert.match(notifSrc, /canScheduleExactNotifications/);
+  assert.match(notifSrc, /getNotificationAppLaunchDetails/);
+
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'lib/main.dart'), 'utf8');
+  assert.match(mainSrc, /requestPermissionsOnStartup:\s*false/);
+  assert.match(mainSrc, /loadSavedSelectedProfile/);
+
+  const addTherapySrc = fs.readFileSync(path.join(ROOT, 'lib/screens/add_therapy_screen.dart'), 'utf8');
+  assert.match(addTherapySrc, /Navigator\.pop\(context,\s*therapy\)/);
+  assert.equal(/Navigator\.pop\(context,\s*true\)/.test(addTherapySrc), false);
+
+  const addMedSrc = fs.readFileSync(path.join(ROOT, 'lib/screens/add_medication_screen.dart'), 'utf8');
+  assert.match(addMedSrc, /getOrCreateDefaultTherapy/);
+
+  const calendarSrc = fs.readFileSync(path.join(ROOT, 'lib/screens/calendar_screen.dart'), 'utf8');
+  assert.match(calendarSrc, /bool _isMonthExpanded = false;/);
+
+  const pdfSheetSrc = fs.readFileSync(path.join(ROOT, 'lib/widgets/therapy_pdf_report_sheet.dart'), 'utf8');
+  assert.match(pdfSheetSrc, /Udostępnij PDF/);
+  assert.equal(/Eksportuj PDF/.test(pdfSheetSrc), false);
+  assert.match(pdfSheetSrc, /_isDateRangeInvalid/);
+
+  const pdfSvcSrc = fs.readFileSync(path.join(ROOT, 'lib/services/pdf_report_service.dart'), 'utf8');
+  assert.equal(/Skuteczność/.test(pdfSvcSrc), false);
+});
+
+test('Stage 2 UX invariants hold across Flutter sources', () => {
+  const therapySrc = fs.readFileSync(path.join(ROOT, 'lib/models/therapy.dart'), 'utf8');
+  assert.match(therapySrc, /final DateTime\? archivedAt;/);
+  assert.match(therapySrc, /bool get isArchived => archivedAt != null;/);
+  assert.match(therapySrc, /archived_at/);
+
+  const medSrc = fs.readFileSync(path.join(ROOT, 'lib/models/medication.dart'), 'utf8');
+  assert.match(medSrc, /final DateTime\? archivedAt;/);
+  assert.match(medSrc, /bool get isArchived => archivedAt != null;/);
+  assert.match(medSrc, /archived_at/);
+
+  const dbSrc = fs.readFileSync(path.join(ROOT, 'lib/services/database_service.dart'), 'utf8');
+  assert.match(dbSrc, /version:\s*7/);
+  assert.match(dbSrc, /archived_at TEXT/);
+  assert.match(dbSrc, /archiveTherapy\(/);
+  assert.match(dbSrc, /restoreTherapy\(/);
+  assert.match(dbSrc, /archiveMedication\(/);
+  assert.match(dbSrc, /restoreMedication\(/);
+  assert.match(dbSrc, /inspectSqliteBackupFile\(/);
+  assert.match(dbSrc, /undoLastRestore\(/);
+  assert.match(dbSrc, /settingLowStockAlertPct/);
+  assert.match(dbSrc, /settingLastBackupAt/);
+  assert.match(dbSrc, /shouldSendCabinetAlert/);
+
+  const notifSrc = fs.readFileSync(path.join(ROOT, 'lib/services/notification_service.dart'), 'utf8');
+  assert.match(notifSrc, /showCabinetAlertNotification/);
+
+  const pdfSvcSrc = fs.readFileSync(path.join(ROOT, 'lib/services/pdf_report_service.dart'), 'utf8');
+  assert.match(pdfSvcSrc, /Zarchiwizowana/);
+
+  const homeSrc = fs.readFileSync(path.join(ROOT, 'lib/screens/home_screen.dart'), 'utf8');
+  assert.equal(/cloud_sync_outlined/.test(homeSrc), false, 'HomeScreen must not duplicate backup icon in AppBar');
+
+  const addMedSrc = fs.readFileSync(path.join(ROOT, 'lib/screens/add_medication_screen.dart'), 'utf8');
+  assert.match(addMedSrc, /PopScope/);
+  assert.match(addMedSrc, /autocorrect:\s*false/);
+  assert.match(addMedSrc, /1\. Jaki lek/);
+  assert.match(addMedSrc, /2\. Ile i kiedy/);
+  assert.match(addMedSrc, /3\. Zapas/);
+
+  const backupSrc = fs.readFileSync(path.join(ROOT, 'lib/screens/backup_sync_screen.dart'), 'utf8');
+  assert.match(backupSrc, /Anulowano zapis kopii/);
+  assert.match(backupSrc, /Opcje zaawansowane/);
+  assert.match(backupSrc, /Cofnij ostatnie przywrócenie/);
+  assert.match(backupSrc, /niezaszyfrowane dane medyczne/i);
+  assert.equal(/SHA-1/.test(backupSrc), false, 'Backup screen must not expose SHA-1 jargon');
+  assert.equal(/ApiException: 10/.test(backupSrc), false, 'Backup screen must not expose ApiException: 10');
+  assert.equal(/com\.example\.medplaner/.test(backupSrc), false, 'Backup screen must not expose package ID');
+
+  const driveSrc = fs.readFileSync(path.join(ROOT, 'lib/services/google_drive_sync_service.dart'), 'utf8');
+  assert.match(driveSrc, /downloadBackupToTempFile/);
+  const throwAuthBlocks = driveSrc.match(/throw GoogleAuthException\([\s\S]*?\);/g) || [];
+  for (const block of throwAuthBlocks) {
+    const userMsgPart = block.replace(/rawError:[\s\S]*?\);/, '');
+    assert.equal(/SHA-1|DEVELOPER_ERROR|Google Cloud Console|com\.example\.medplaner/.test(userMsgPart), false, `GoogleAuthException user message leaks jargon: ${userMsgPart}`);
+  }
+
+  const cabinetSrc = fs.readFileSync(path.join(ROOT, 'lib/screens/cabinet_screen.dart'), 'utf8');
+  assert.match(cabinetSrc, /Nie przyjmuj po terminie/);
+  assert.match(cabinetSrc, /Wystarczy na ok\./);
+  assert.match(cabinetSrc, /Próg niskiego zapasu/);
+  assert.match(cabinetSrc, /showCabinetAlertNotification/);
+
+  const therapiesSrc = fs.readFileSync(path.join(ROOT, 'lib/screens/therapies_screen.dart'), 'utf8');
+  assert.match(therapiesSrc, /Archiwum/);
+  assert.match(therapiesSrc, /archiveTherapy/);
+  assert.match(therapiesSrc, /restoreTherapy/);
+});
+
+test('Stage 3 UX, accessibility, escalating reminders, and crypto invariants hold', () => {
+  const cryptoSrc = fs.readFileSync(path.join(ROOT, 'lib/services/backup_crypto_service.dart'), 'utf8');
+  assert.match(cryptoSrc, /medplaner-encrypted-v1/);
+  assert.match(cryptoSrc, /PBKDF2-HMAC-SHA256/);
+  assert.match(cryptoSrc, /ChaCha20-HMAC-SHA256/);
+  assert.match(cryptoSrc, /defaultIterations = 60000/);
+  assert.match(cryptoSrc, /encryptBackupJson/);
+  assert.match(cryptoSrc, /decryptBackupJson/);
+  assert.match(cryptoSrc, /_constantTimeEquals/);
+
+  const prefsSrc = fs.readFileSync(path.join(ROOT, 'lib/services/app_preferences.dart'), 'utf8');
+  assert.match(prefsSrc, /enum AppThemeChoice/);
+  assert.match(prefsSrc, /highContrast/);
+  assert.match(prefsSrc, /simpleModeEnabled/);
+  assert.match(prefsSrc, /compactNav4Tabs/);
+  assert.match(prefsSrc, /followupReminderMinutes/);
+  assert.match(prefsSrc, /backupReminderEnabled/);
+
+  const dbSrc = fs.readFileSync(path.join(ROOT, 'lib/services/database_service.dart'), 'utf8');
+  assert.match(dbSrc, /settingSimpleMode/);
+  assert.match(dbSrc, /settingThemeMode/);
+  assert.match(dbSrc, /settingCompactNav4Tabs/);
+  assert.match(dbSrc, /settingFollowupReminderMinutes/);
+  assert.match(dbSrc, /settingBackupReminderEnabled/);
+  assert.match(dbSrc, /getUnconfirmedYesterdayDoses\(/);
+  assert.match(dbSrc, /isBackupOverdue\(/);
+  assert.match(dbSrc, /shouldShowBackupReminder\(/);
+
+  const notifSrc = fs.readFileSync(path.join(ROOT, 'lib/services/notification_service.dart'), 'utf8');
+  assert.match(notifSrc, /_followupNotificationId/);
+  assert.match(notifSrc, /scheduleFollowupDoseNotification/);
+  assert.match(notifSrc, /showBackupReminderNotification/);
+  assert.match(notifSrc, /backup_alerts_channel/);
+  assert.match(notifSrc, /actionTake\)[\s\S]*?rescheduleAllUpcomingDoses\(\)/);
+  assert.match(notifSrc, /actionSnooze15\)[\s\S]*?rescheduleAllUpcomingDoses\(\)/);
+
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'lib/main.dart'), 'utf8');
+  assert.match(mainSrc, /MedsHubScreen/);
+  assert.match(mainSrc, /MoreSettingsScreen/);
+  assert.match(mainSrc, /compactNav4Tabs/);
+  assert.match(mainSrc, /buildHighContrastTheme/);
+  assert.match(mainSrc, /TextScaler\.linear/);
+  assert.match(mainSrc, /Semantics\(/);
+
+  const homeSrc = fs.readFileSync(path.join(ROOT, 'lib/screens/home_screen.dart'), 'utf8');
+  assert.match(homeSrc, /getUnconfirmedYesterdayDoses/);
+  assert.match(homeSrc, /Wczoraj o /);
+  assert.match(homeSrc, /Warto zrobić kopię zapasową/);
+  assert.match(homeSrc, /MoreSettingsScreen/);
+  assert.match(homeSrc, /Semantics\(/);
+
+  const calSrc = fs.readFileSync(path.join(ROOT, 'lib/screens/calendar_screen.dart'), 'utf8');
+  assert.match(calSrc, /_statusSemanticLabel/);
+  assert.match(calSrc, /Semantics\(/);
+
+  const moreSrc = fs.readFileSync(path.join(ROOT, 'lib/screens/more_settings_screen.dart'), 'utf8');
+  assert.match(moreSrc, /Tryb prosty/);
+  assert.match(moreSrc, /Prosta nawigacja \(4 zakładki\)/);
+  assert.match(moreSrc, /Wysoki kontrast|AppThemeChoice\.values/);
+  assert.match(moreSrc, /Po 30 min/);
+  assert.match(moreSrc, /Po 60 min/);
+  assert.match(moreSrc, /Przypomnienie o kopii \(30 dni\)/);
+
+  const backupSrc = fs.readFileSync(path.join(ROOT, 'lib/screens/backup_sync_screen.dart'), 'utf8');
+  assert.match(backupSrc, /BackupCryptoService\.encryptBackupJson/);
+  assert.match(backupSrc, /BackupCryptoService\.decryptBackupJson/);
+  assert.match(backupSrc, /Eksport JSON zaszyfrowany hasłem/);
+});
+

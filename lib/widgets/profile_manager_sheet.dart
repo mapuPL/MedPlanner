@@ -36,7 +36,7 @@ class ProfileFilterBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 40,
+      height: 48,
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
@@ -45,7 +45,7 @@ class ProfileFilterBar extends StatelessWidget {
             child: ChoiceChip(
               label: const Text(
                 'Wszyscy',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
               ),
               selected: selectedProfile == null,
               selectedColor: const Color(0xFF0F766E),
@@ -77,7 +77,7 @@ class ProfileFilterBar extends StatelessWidget {
                 label: Text(
                   p.name,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 13,
                     fontWeight: FontWeight.bold,
                     color: isSelected ? Colors.white : Colors.black87,
                   ),
@@ -94,11 +94,11 @@ class ProfileFilterBar extends StatelessWidget {
             );
           }),
           ActionChip(
-            avatar: const Icon(Icons.person_add_alt_1, size: 16, color: Color(0xFF0F766E)),
+            avatar: const Icon(Icons.person_add_alt_1, size: 17, color: Color(0xFF0F766E)),
             label: const Text(
               'Osoby',
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: FontWeight.bold,
                 color: Color(0xFF0F766E),
               ),
@@ -134,8 +134,8 @@ class QuickAddProfileDialog {
               Icon(Icons.person_add_alt_1, color: Color(0xFF0F766E), size: 22),
               SizedBox(width: 8),
               Text(
-                'Nowy profil osoby',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                'Nowa osoba',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
               ),
             ],
           ),
@@ -153,7 +153,7 @@ class QuickAddProfileDialog {
                   }
                 },
                 decoration: InputDecoration(
-                  labelText: 'Imię lub nazwa profilu *',
+                  labelText: 'Imię lub nazwa osoby *',
                   hintText: 'Np. Babcia, Marek, Zosia...',
                   border: const OutlineInputBorder(),
                   errorText: errorText,
@@ -161,26 +161,34 @@ class QuickAddProfileDialog {
               ),
               const SizedBox(height: 14),
               const Text(
-                'Kolor profilu:',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                'Kolor osoby:',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Wrap(
-                spacing: 10,
+                spacing: 4,
+                runSpacing: 4,
                 children: profileColorPalette.map((hex) {
                   final color = parseProfileColor(hex);
                   final active = selectedColor == hex;
-                  return GestureDetector(
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(24),
                     onTap: () => setDialogState(() => selectedColor = hex),
-                    child: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        color: color,
-                        shape: BoxShape.circle,
-                        border: active ? Border.all(color: Colors.black, width: 2.5) : null,
+                    child: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Center(
+                        child: Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: color,
+                            shape: BoxShape.circle,
+                            border: active ? Border.all(color: Colors.black, width: 2.5) : null,
+                          ),
+                          child: active ? const Icon(Icons.check, color: Colors.white, size: 16) : null,
+                        ),
                       ),
-                      child: active ? const Icon(Icons.check, color: Colors.white, size: 16) : null,
                     ),
                   );
                 }).toList(),
@@ -189,6 +197,7 @@ class QuickAddProfileDialog {
           ),
           actions: [
             TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
               onPressed: () => Navigator.pop(ctx, null),
               child: const Text('Anuluj'),
             ),
@@ -196,16 +205,17 @@ class QuickAddProfileDialog {
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF0F766E),
                 foregroundColor: Colors.white,
+                minimumSize: const Size(0, 48),
               ),
               onPressed: () async {
                 final trimmed = nameController.text.trim();
                 if (trimmed.isEmpty) {
-                  setDialogState(() => errorText = 'Wpisz imię lub nazwę profilu.');
+                  setDialogState(() => errorText = 'Wpisz imię lub nazwę osoby.');
                   return;
                 }
                 final normalized = trimmed.toLowerCase();
                 if (existing.any((p) => p.name.trim().toLowerCase() == normalized)) {
-                  setDialogState(() => errorText = 'Profil o nazwie "$trimmed" już istnieje.');
+                  setDialogState(() => errorText = 'Osoba o nazwie „$trimmed” już istnieje.');
                   return;
                 }
                 try {
@@ -316,11 +326,11 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
   Future<void> _addProfile() async {
     final raw = _nameController.text.trim();
     if (raw.isEmpty) {
-      setState(() => _errorMsg = 'Wpisz imię lub nazwę profilu.');
+      setState(() => _errorMsg = 'Wpisz imię lub nazwę osoby.');
       return;
     }
     if (_isDuplicateName(raw)) {
-      setState(() => _errorMsg = 'Profil o nazwie "$raw" już istnieje.');
+      setState(() => _errorMsg = 'Osoba o nazwie „$raw” już istnieje.');
       return;
     }
 
@@ -336,7 +346,7 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Dodano użytkownika: ${created.name}'),
+            content: Text('Dodano osobę: ${created.name}'),
             backgroundColor: Colors.teal.shade800,
           ),
         );
@@ -358,8 +368,8 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: const Text(
-            'Edytuj użytkownika',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+            'Edytuj osobę',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
           ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -374,30 +384,38 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
                   }
                 },
                 decoration: InputDecoration(
-                  labelText: 'Nazwa / Imię',
+                  labelText: 'Imię lub nazwa osoby',
                   border: const OutlineInputBorder(),
                   errorText: dialogError,
                 ),
               ),
               const SizedBox(height: 14),
-              const Text('Kolor profilu:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 8),
+              const Text('Kolor osoby:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 6),
               Wrap(
-                spacing: 10,
+                spacing: 4,
+                runSpacing: 4,
                 children: profileColorPalette.map((hex) {
                   final color = parseProfileColor(hex);
                   final active = editColor == hex;
-                  return GestureDetector(
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(24),
                     onTap: () => setDialogState(() => editColor = hex),
-                    child: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        color: color,
-                        shape: BoxShape.circle,
-                        border: active ? Border.all(color: Colors.black, width: 2.5) : null,
+                    child: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Center(
+                        child: Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: color,
+                            shape: BoxShape.circle,
+                            border: active ? Border.all(color: Colors.black, width: 2.5) : null,
+                          ),
+                          child: active ? const Icon(Icons.check, color: Colors.white, size: 16) : null,
+                        ),
                       ),
-                      child: active ? const Icon(Icons.check, color: Colors.white, size: 16) : null,
                     ),
                   );
                 }).toList(),
@@ -406,6 +424,7 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
           ),
           actions: [
             TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Anuluj'),
             ),
@@ -413,15 +432,16 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF0F766E),
                 foregroundColor: Colors.white,
+                minimumSize: const Size(0, 48),
               ),
               onPressed: () async {
                 final trimmed = editController.text.trim();
                 if (trimmed.isEmpty) {
-                  setDialogState(() => dialogError = 'Nazwa użytkownika nie może być pusta.');
+                  setDialogState(() => dialogError = 'Nazwa osoby nie może być pusta.');
                   return;
                 }
                 if (_isDuplicateName(trimmed, excludeId: profile.id)) {
-                  setDialogState(() => dialogError = 'Profil o nazwie "$trimmed" już istnieje.');
+                  setDialogState(() => dialogError = 'Osoba o nazwie „$trimmed” już istnieje.');
                   return;
                 }
                 try {
@@ -453,7 +473,7 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
   Future<void> _deleteProfile(UserProfile profile) async {
     if (_profiles.length <= 1) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Musi pozostać co najmniej jeden profil.')),
+        const SnackBar(content: Text('Musi pozostać co najmniej jedna osoba.')),
       );
       return;
     }
@@ -470,17 +490,17 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Usunąć użytkownika?', style: TextStyle(fontWeight: FontWeight.bold)),
+          title: const Text('Usunąć osobę?', style: TextStyle(fontWeight: FontWeight.bold)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (therapyCount == 0 && medCount == 0)
-                Text('Czy na pewno chcesz usunąć profil "${profile.name}"?')
+                Text('Czy na pewno chcesz usunąć osobę „${profile.name}”?')
               else ...[
                 Text(
-                  'Profil "${profile.name}" ma przypisane terapie ($therapyCount) oraz leki ($medCount). Wybierz sposób postępowania:',
-                  style: const TextStyle(fontSize: 13),
+                  'Osoba „${profile.name}” ma przypisane terapie ($therapyCount) oraz leki ($medCount). Wybierz sposób postępowania:',
+                  style: const TextStyle(fontSize: 14),
                 ),
                 const SizedBox(height: 12),
                 RadioListTile<bool>(
@@ -488,7 +508,7 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
                   dense: true,
                   value: false,
                   groupValue: deleteAllData,
-                  title: const Text('Przenieś terapie na inny profil', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                  title: const Text('Przenieś terapie do innej osoby', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
                   onChanged: (val) => setDialogState(() => deleteAllData = val ?? false),
                 ),
                 if (!deleteAllData)
@@ -497,7 +517,7 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
                     child: DropdownButtonFormField<String>(
                       value: selectedTarget,
                       decoration: const InputDecoration(
-                        labelText: 'Docelowy profil',
+                        labelText: 'Docelowa osoba',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -514,13 +534,13 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
                   dense: true,
                   value: true,
                   groupValue: deleteAllData,
-                  title: const Text(
-                    'Usuń profil wraz z powiązanymi danymi',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.redAccent),
+                  title: Text(
+                    'Usuń osobę wraz z powiązanymi danymi',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.red.shade700),
                   ),
-                  subtitle: const Text(
-                    'Usunie wszystkie przypisane terapie, leki i historię dawek.',
-                    style: TextStyle(fontSize: 11),
+                  subtitle: Text(
+                    'Usunie wszystkie przypisane terapie, leki i historię dawek. Tego nie da się cofnąć.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade800),
                   ),
                   onChanged: (val) => setDialogState(() => deleteAllData = val ?? true),
                 ),
@@ -529,16 +549,18 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
           ),
           actions: [
             TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Anuluj'),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.redAccent,
+                backgroundColor: Colors.red.shade700,
                 foregroundColor: Colors.white,
+                minimumSize: const Size(0, 48),
               ),
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text(deleteAllData ? 'Usuń wszystko' : 'Usuń profil'),
+              child: Text(deleteAllData ? 'Usuń wszystko' : 'Usuń osobę'),
             ),
           ],
         ),
@@ -588,7 +610,7 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
                     Icon(Icons.people_outline, color: Color(0xFF0F766E)),
                     SizedBox(width: 8),
                     Text(
-                      'Użytkownicy i Profile',
+                      'Osoby',
                       style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                     ),
                   ],
@@ -650,26 +672,33 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  Row(
+                  const SizedBox(height: 8),
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 2,
                     children: [
-                      Text('Kolor:', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
-                      const SizedBox(width: 10),
+                      Text('Kolor: ', style: TextStyle(fontSize: 13, color: Colors.grey.shade800, fontWeight: FontWeight.w600)),
                       ...profileColorPalette.map((hex) {
                         final color = parseProfileColor(hex);
                         final selected = _selectedColor == hex;
-                        return GestureDetector(
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(24),
                           onTap: () => setState(() => _selectedColor = hex),
-                          child: Container(
-                            margin: const EdgeInsets.only(right: 8),
-                            width: 24,
-                            height: 24,
-                            decoration: BoxDecoration(
-                              color: color,
-                              shape: BoxShape.circle,
-                              border: selected ? Border.all(color: Colors.black, width: 2.5) : null,
+                          child: SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Center(
+                              child: Container(
+                                width: 28,
+                                height: 28,
+                                decoration: BoxDecoration(
+                                  color: color,
+                                  shape: BoxShape.circle,
+                                  border: selected ? Border.all(color: Colors.black, width: 2.5) : null,
+                                ),
+                                child: selected ? const Icon(Icons.check, color: Colors.white, size: 16) : null,
+                              ),
                             ),
-                            child: selected ? const Icon(Icons.check, color: Colors.white, size: 14) : null,
                           ),
                         );
                       }),
@@ -680,8 +709,8 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
             ),
             const SizedBox(height: 14),
             Text(
-              'Zapisane profile (${_profiles.length})',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey.shade800),
+              'Zapisane osoby (${_profiles.length})',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.grey.shade900),
             ),
             const SizedBox(height: 8),
             Flexible(
@@ -725,20 +754,20 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
                                     ),
                                     Text(
                                       'Terapie: $tCount · Leki: $mCount',
-                                      style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                                      style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
                                     ),
                                   ],
                                 ),
                               ),
                               IconButton(
-                                icon: const Icon(Icons.edit_outlined, size: 19, color: Colors.grey),
+                                icon: Icon(Icons.edit_outlined, size: 22, color: Colors.grey.shade700),
                                 tooltip: 'Edytuj nazwę lub kolor',
                                 onPressed: () => _editProfileDialog(p),
                               ),
                               if (_profiles.length > 1)
                                 IconButton(
-                                  icon: const Icon(Icons.delete_outline, size: 19, color: Colors.redAccent),
-                                  tooltip: 'Usuń użytkownika',
+                                  icon: Icon(Icons.delete_outline, size: 22, color: Colors.red.shade700),
+                                  tooltip: 'Usuń osobę',
                                   onPressed: () => _deleteProfile(p),
                                 ),
                             ],

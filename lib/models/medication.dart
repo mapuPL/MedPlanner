@@ -79,6 +79,7 @@ class Medication {
   final double? packageSize;
   final double lowStockThreshold;
   final DateTime? expiryDate;
+  final DateTime? archivedAt;
 
   Medication({
     required this.id,
@@ -96,7 +97,10 @@ class Medication {
     this.packageSize,
     this.lowStockThreshold = 5,
     this.expiryDate,
+    this.archivedAt,
   });
+
+  bool get isArchived => archivedAt != null;
 
   Medication copyWith({
     String? id,
@@ -117,6 +121,8 @@ class Medication {
     double? lowStockThreshold,
     DateTime? expiryDate,
     bool clearExpiryDate = false,
+    DateTime? archivedAt,
+    bool clearArchivedAt = false,
   }) {
     return Medication(
       id: id ?? this.id,
@@ -134,6 +140,7 @@ class Medication {
       packageSize: packageSize ?? this.packageSize,
       lowStockThreshold: lowStockThreshold ?? this.lowStockThreshold,
       expiryDate: clearExpiryDate ? null : (expiryDate ?? this.expiryDate),
+      archivedAt: clearArchivedAt ? null : (archivedAt ?? this.archivedAt),
     );
   }
 
@@ -167,6 +174,7 @@ class Medication {
       'package_size': packageSize,
       'low_stock_threshold': lowStockThreshold,
       'expiry_date': expiryDate != null ? _formatYmd(expiryDate!) : null,
+      'archived_at': archivedAt?.toIso8601String(),
     };
   }
 
@@ -185,6 +193,8 @@ class Medication {
       } catch (_) {}
     }
 
+    final rawArchived = map['archived_at'] as String?;
+
     return Medication(
       id: map['id'] as String,
       therapyId: map['therapy_id'] as String,
@@ -201,6 +211,9 @@ class Medication {
       packageSize: (map['package_size'] as num?)?.toDouble(),
       lowStockThreshold: (map['low_stock_threshold'] as num?)?.toDouble() ?? 5.0,
       expiryDate: map['expiry_date'] != null ? DateTime.parse(map['expiry_date'] as String) : null,
+      archivedAt: (rawArchived != null && rawArchived.trim().isNotEmpty)
+          ? DateTime.tryParse(rawArchived.trim())
+          : null,
     );
   }
 }

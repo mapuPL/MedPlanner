@@ -2,12 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/dose_log.dart';
 import '../models/user_profile.dart';
+import '../services/app_preferences.dart';
 import '../services/database_service.dart';
 import '../services/notification_service.dart';
+import '../widgets/dose_feedback_helper.dart';
+import '../widgets/notification_permission_sheet.dart';
 import '../widgets/profile_manager_sheet.dart';
 import '../widgets/snooze_bottom_sheet.dart';
 import 'add_medication_screen.dart';
 import 'backup_sync_screen.dart';
+import 'more_settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -16,12 +20,24 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   DateTime _currentDate = DateTime.now();
   List<DoseLog> _doses = [];
+  List<DoseLog> _yesterdayUnconfirmed = [];
   List<UserProfile> _profiles = [];
+  int _totalMedicationsCount = 0;
   String? _selectedProfile;
   bool _isLoading = true;
+  bool _showBackupBanner = false;
+  NotificationPermissionStatus _permissionStatus = const NotificationPermissionStatus(
+    notificationsEnabled: true,
+    exactAlarmsEnabled: true,
+  );
+
+  // Highlighting dose after tapping a notification
+  final ScrollController _scrollController = ScrollController();
+  final Map<String, GlobalKey> _doseKeys = {};
+  String? _highlightedDoseId;
 
   // Kontroler wyszukiwania leków i terapii na dziś
   final TextEditingController _searchController = TextEditingController();
@@ -30,18 +46,31 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _selectedProfile = DatabaseService.instance.selectedProfileNotifier.value;
     DatabaseService.instance.dataVersion.addListener(_onDatabaseChanged);
     DatabaseService.instance.selectedProfileNotifier.addListener(_onSelectedProfileChanged);
-    _loadDoses();
+    NotificationService.instance.pendingDoseHighlightNotifier.addListener(_onPendingDoseHighlight);
+    _loadDoses().then((_) => _consumePendingDoseHighlight());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     DatabaseService.instance.dataVersion.removeListener(_onDatabaseChanged);
     DatabaseService.instance.selectedProfileNotifier.removeListener(_onSelectedProfileChanged);
+    NotificationService.instance.pendingDoseHighlightNotifier.removeListener(_onPendingDoseHighlight);
     _searchController.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshPermissionStatus();
+      _loadDoses();
+    }
   }
 
   void _onDatabaseChanged() {
@@ -55,17 +84,386 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  void _onPendingDoseHighlight() {
+    if (mounted) {
+      _consumePendingDoseHighlight();
+    }
+  }
+
+  Future<void> _consumePendingDoseHighlight() async {
+    final targetDoseId = NotificationService.instance.pendingDoseHighlightNotifier.value;
+    if (targetDoseId == null || targetDoseId.isEmpty) return;
+
+    NotificationService.instance.clearPendingDoseHighlight();
+    final today = DateTime.now();
+    final isViewingToday = _currentDate.year == today.year &&
+        _currentDate.month == today.month &&
+        _currentDate.day == today.day;
+
+    if (!isViewingToday) {
+      setState(() => _currentDate = today);
+    }
+
+    // Upewnij się, że dawka nie jest ukryta przez filtr osoby lub wyszukiwarkę
+    _searchController.clear();
+    _searchQuery = '';
+    await _loadDoses();
+    if (!mounted) return;
+
+    final matchesCurrentProfile = _doses.any((d) =>
+        d.id == targetDoseId &&
+        (_selectedProfile == null || (d.profileName ?? 'Mój profil') == _selectedProfile));
+    if (!matchesCurrentProfile && _doses.any((d) => d.id == targetDoseId)) {
+      DatabaseService.instance.setSelectedProfile(null);
+    }
+
+    setState(() => _highlightedDoseId = targetDoseId);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _doseKeys[targetDoseId]?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOutCubic,
+          alignment: 0.25,
+        );
+      }
+    });
+    Future.delayed(const Duration(seconds: 4), () {
+      if (mounted && _highlightedDoseId == targetDoseId) {
+        setState(() => _highlightedDoseId = null);
+      }
+    });
+  }
+
+  Future<void> _refreshPermissionStatus() async {
+    final status = await NotificationService.instance.getPermissionStatus();
+    if (mounted) {
+      setState(() => _permissionStatus = status);
+    }
+  }
+
   Future<void> _loadDoses() async {
     if (!mounted) return;
     setState(() => _isLoading = true);
     final doses = await DatabaseService.instance.getDosesForDate(_currentDate);
+    final yesterdayUnconfirmed = await DatabaseService.instance.getUnconfirmedYesterdayDoses(
+      profileName: _selectedProfile,
+    );
     final profiles = await DatabaseService.instance.getProfiles();
+    final medsCount = await DatabaseService.instance.getMedicationsCount();
+    final status = await NotificationService.instance.getPermissionStatus();
+    final showBackup = await DatabaseService.instance.shouldShowBackupReminder();
     if (!mounted) return;
     setState(() {
       _doses = doses;
+      _yesterdayUnconfirmed = yesterdayUnconfirmed;
       _profiles = profiles;
+      _totalMedicationsCount = medsCount;
+      _permissionStatus = status;
+      _showBackupBanner = showBackup;
       _isLoading = false;
     });
+  }
+
+  Widget _buildBackupReminderBanner() {
+    if (!_showBackupBanner || _totalMedicationsCount == 0) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.teal.shade50,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.teal.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.backup_outlined, color: Colors.teal.shade800, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Warto zrobić kopię zapasową',
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: Colors.teal.shade900),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Minęło ponad 30 dni od ostatniego zapisu. Jednym dotknięciem zabezpieczysz listę leków i historię.',
+            style: TextStyle(fontSize: 13, color: Colors.grey.shade800, height: 1.35),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0F766E),
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 44),
+                ),
+                icon: const Icon(Icons.backup_outlined, size: 18),
+                label: const Text('Zrób kopię'),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const BackupSyncScreen()),
+                  );
+                },
+              ),
+              TextButton(
+                style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+                onPressed: () async {
+                  await DatabaseService.instance.markBackupReminderShown();
+                  if (mounted) setState(() => _showBackupBanner = false);
+                },
+                child: const Text('Przypomnij później'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildYesterdayUnconfirmedCard() {
+    if (_yesterdayUnconfirmed.isEmpty) return const SizedBox.shrink();
+    final dose = _yesterdayUnconfirmed.first;
+    final remaining = _yesterdayUnconfirmed.length - 1;
+    final medLabel = dose.medicationName ?? 'Lek';
+    return Semantics(
+      label: 'Wczoraj o ${dose.scheduledTime} nie potwierdzono dawki $medLabel',
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.amber.shade50,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.amber.shade300),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.history_toggle_off, color: Colors.brown.shade800, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Wczoraj o ${dose.scheduledTime} nie potwierdzono dawki — przyjęta czy pominięta?',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Colors.brown.shade900),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              remaining > 0
+                  ? '$medLabel · ${dose.formattedDose} (oraz $remaining więcej z wczoraj)'
+                  : '$medLabel · ${dose.formattedDose}',
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade900),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0F766E),
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(0, 44),
+                  ),
+                  icon: const Icon(Icons.check, size: 18),
+                  label: const Text('Przyjęta'),
+                  onPressed: () async {
+                    await DatabaseService.instance.markDoseAsTaken(dose.id);
+                    if (mounted) {
+                      showDoseUndoSnackBar(
+                        context,
+                        message: 'Oznaczono wczorajszą dawkę jako przyjętą: $medLabel',
+                        doseId: dose.id,
+                      );
+                    }
+                  },
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.brown.shade900,
+                    minimumSize: const Size(0, 44),
+                  ),
+                  icon: const Icon(Icons.do_not_disturb_on_outlined, size: 18),
+                  label: const Text('Pominięta'),
+                  onPressed: () async {
+                    await DatabaseService.instance.markDoseAsSkipped(dose.id);
+                    if (mounted) {
+                      showDoseUndoSnackBar(
+                        context,
+                        message: 'Oznaczono wczorajszą dawkę jako pominiętą: $medLabel',
+                        doseId: dose.id,
+                      );
+                    }
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Color _profileColorForName(String? name) {
+    final target = (name ?? 'Mój profil').trim();
+    for (final p in _profiles) {
+      if (p.name == target) {
+        return parseProfileColor(p.colorHex);
+      }
+    }
+    return const Color(0xFF0F766E);
+  }
+
+  Future<void> _openAddMedication() async {
+    final added = await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AddMedicationScreen()),
+    );
+    await _loadDoses();
+    if (added == true && mounted) {
+      final prompted = await DatabaseService.instance.getSetting(
+        DatabaseService.settingOnboardingPermissionsPrompted,
+      );
+      final status = await NotificationService.instance.getPermissionStatus();
+      if (prompted != '1' && !status.allGranted && mounted) {
+        await NotificationPermissionSheet.show(
+          context,
+          isFirstMedicationOnboarding: true,
+        );
+        await _refreshPermissionStatus();
+      }
+    }
+  }
+
+  Widget _buildPermissionBanner() {
+    final missingNotifications = !_permissionStatus.notificationsEnabled;
+    final missingExact = !_permissionStatus.exactAlarmsEnabled;
+    if (!missingNotifications && !missingExact) return const SizedBox.shrink();
+
+    final title = missingNotifications
+        ? 'Przypomnienia są wyłączone'
+        : 'Dokładne alarmy są wyłączone';
+    final body = missingNotifications
+        ? 'Nie otrzymasz powiadomień o porach leków, dopóki nie włączysz ich w ustawieniach telefonu.'
+        : 'Telefon może opóźniać przypomnienia o lekach. Włącz dokładne alarmy, aby przychodziły o czasie.';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.orange.shade50,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.orange.shade400),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.notifications_off_outlined, color: Colors.orange.shade900, size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.orange.shade900,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            body,
+            style: TextStyle(fontSize: 13, color: Colors.grey.shade900, height: 1.35),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orange.shade800,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(double.infinity, 48),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              icon: const Icon(Icons.settings_outlined, size: 18),
+              label: const Text('Włącz przypomnienia', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+              onPressed: () async {
+                await NotificationPermissionSheet.show(context);
+                await _refreshPermissionStatus();
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWelcomeEmptyState() {
+    return Container(
+      padding: const EdgeInsets.all(28),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.teal.shade100),
+      ),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.teal.shade50,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(Icons.medication_outlined, size: 48, color: Colors.teal.shade700),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'Zacznij od dodania pierwszego leku',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Zajmie to około minuty. Automatycznie utworzymy listę „Moje leki” i przygotujemy Twój harmonogram na dziś.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 14, color: Colors.grey.shade700, height: 1.45),
+          ),
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0F766E),
+                foregroundColor: Colors.white,
+                minimumSize: const Size(double.infinity, 52),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              onPressed: _openAddMedication,
+              icon: const Icon(Icons.add),
+              label: const Text('Dodaj pierwszy lek', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -76,7 +474,8 @@ class _HomeScreenState extends State<HomeScreen> {
         : _doses.where((d) => (d.profileName ?? 'Mój profil') == _selectedProfile).toList();
     final total = profileDoses.length;
     final taken = profileDoses.where((d) => d.status == DoseStatus.taken).length;
-    final progress = total > 0 ? (taken / total) : 1.0;
+    final progress = total > 0 ? (taken / total) : 0.0;
+    final isFirstStart = _totalMedicationsCount == 0 && _searchQuery.trim().isEmpty;
 
     // 7-dniowy pasek wyboru dnia (-2 do +4)
     final today = DateTime.now();
@@ -120,293 +519,327 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.notifications_active_outlined, color: Colors.teal),
-            tooltip: 'Powiadomienia w tle (gdy apka zamknięta)',
-            onPressed: () => _showBackgroundNotificationDialog(context),
+            tooltip: 'Alarmy i uprawnienia',
+            icon: const Icon(Icons.notifications_active_outlined),
+            onPressed: () async {
+              await NotificationPermissionSheet.show(context);
+              await _refreshPermissionStatus();
+            },
           ),
           IconButton(
-            icon: const Icon(Icons.cloud_sync_outlined, color: Colors.teal),
-            tooltip: 'Kopia zapasowa i przywracanie',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const BackupSyncScreen()),
-            ),
+            tooltip: 'Ustawienia i tryb prosty',
+            icon: const Icon(Icons.tune),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const MoreSettingsScreen(showBackButton: true)),
+              );
+            },
           ),
         ],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.all(16),
+              controller: _scrollController,
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
               children: [
-                // 7-dniowy poziomy pasek wyboru dnia
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: Colors.grey.shade200),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: weekDays.map((day) {
-                      final isSelected = day.year == _currentDate.year &&
-                          day.month == _currentDate.month &&
-                          day.day == _currentDate.day;
-                      final shortDay = DateFormat('E', 'pl_PL').format(day).replaceAll('.', '');
-                      return GestureDetector(
-                        onTap: () {
-                          setState(() => _currentDate = day);
-                          _loadDoses();
-                        },
-                        child: Container(
-                          width: 44,
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          decoration: BoxDecoration(
-                            color: isSelected ? const Color(0xFF0F766E) : Colors.transparent,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Column(
-                            children: [
-                              Text(
-                                shortDay.toUpperCase(),
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: isSelected ? Colors.teal.shade100 : Colors.grey.shade500,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${day.day}',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w800,
-                                  color: isSelected ? Colors.white : Colors.black87,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
+                if (_totalMedicationsCount > 0) _buildPermissionBanner(),
+                _buildBackupReminderBanner(),
+                _buildYesterdayUnconfirmedCard(),
 
-                const SizedBox(height: 12),
-
-                if (_profiles.isNotEmpty) ...[
-                  ProfileFilterBar(
-                    profiles: _profiles,
-                    selectedProfile: _selectedProfile,
-                    onSelected: (name) => DatabaseService.instance.setSelectedProfile(name),
-                    onManagePressed: () => ProfileManagerSheet.show(
-                      context,
-                      onProfileCreated: (newName) => DatabaseService.instance.setSelectedProfile(newName),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-
-                // Karta podsumowania dnia z okrągłym pierścieniem realizacji (Dawko style)
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Colors.grey.shade200),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              dateFormat.format(_currentDate).toUpperCase(),
-                              style: TextStyle(
-                                color: Colors.teal.shade800,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.6,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              '$taken z $total dawek',
-                              style: const TextStyle(
-                                color: Colors.black87,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              total == 0
-                                  ? 'Brak zaplanowanych dawek'
-                                  : taken == total
-                                      ? 'Wszystkie leki na ten dzień przyjęte'
-                                      : 'Pozostało ${total - taken} do przyjęcia',
-                              style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      SizedBox(
-                        width: 64,
-                        height: 64,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            CircularProgressIndicator(
-                              value: progress,
-                              strokeWidth: 6,
-                              backgroundColor: Colors.grey.shade200,
-                              color: const Color(0xFF0F766E),
-                            ),
-                            Center(
-                              child: Text(
-                                '${(progress * 100).toInt()}%',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: 13,
-                                  color: Colors.black87,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 14),
-
-                // Szybki pasek wyszukiwania leków i terapii
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Colors.grey.shade200),
-                  ),
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: (val) => setState(() => _searchQuery = val),
-                    style: const TextStyle(fontSize: 14),
-                    decoration: InputDecoration(
-                      hintText: 'Szukaj leku lub terapii...',
-                      hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 14),
-                      prefixIcon: const Icon(Icons.search, size: 20, color: Colors.teal),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear, size: 18, color: Colors.grey),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _searchQuery = '');
-                              },
-                            )
-                          : null,
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 18),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Harmonogram dawek',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                    ),
-                    if (_searchQuery.isNotEmpty)
-                      Text(
-                        'Wyniki: ${filteredDoses.length}',
-                        style: TextStyle(fontSize: 12, color: Colors.teal.shade800, fontWeight: FontWeight.bold),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-
-                if (filteredDoses.isEmpty)
+                if (isFirstStart) ...[
+                  _buildWelcomeEmptyState(),
+                ] else ...[
+                  // 7-dniowy poziomy pasek wyboru dnia
                   Container(
-                    padding: const EdgeInsets.all(32),
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: Colors.grey.shade200),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: weekDays.map((day) {
+                        final isSelected = day.year == _currentDate.year &&
+                            day.month == _currentDate.month &&
+                            day.day == _currentDate.day;
+                        final shortDay = DateFormat('E', 'pl_PL').format(day).replaceAll('.', '');
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () {
+                            setState(() => _currentDate = day);
+                            _loadDoses();
+                          },
+                          child: Container(
+                            constraints: const BoxConstraints(minWidth: 46, minHeight: 52),
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: isSelected ? const Color(0xFF0F766E) : Colors.transparent,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  shortDay.toUpperCase(),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: isSelected ? Colors.teal.shade50 : Colors.grey.shade700,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${day.day}',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                    color: isSelected ? Colors.white : Colors.black87,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  if (_profiles.length > 1) ...[
+                    ProfileFilterBar(
+                      profiles: _profiles,
+                      selectedProfile: _selectedProfile,
+                      onSelected: (name) => DatabaseService.instance.setSelectedProfile(name),
+                      onManagePressed: () => ProfileManagerSheet.show(
+                        context,
+                        onProfileCreated: (newName) => DatabaseService.instance.setSelectedProfile(newName),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+
+                  // Karta podsumowania dnia
+                  Container(
+                    padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(color: Colors.grey.shade200),
                     ),
-                    alignment: Alignment.center,
-                    child: Column(
+                    child: Row(
                       children: [
-                        Icon(
-                          _searchQuery.isNotEmpty ? Icons.search_off : Icons.check_circle_outline,
-                          size: 52,
-                          color: Colors.teal.shade200,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          _searchQuery.isNotEmpty
-                              ? 'Brak dawek pasujących do "$_searchQuery"'
-                              : 'Brak zaplanowanych leków na wybrany dzień!',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 6),
-                        if (_searchQuery.isNotEmpty)
-                          TextButton(
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                            child: const Text('Wyczyść filtr wyszukiwania'),
-                          )
-                        else
-                          const Text(
-                            'Dodaj nową terapię lub lek przyciskiem poniżej.',
-                            style: TextStyle(color: Colors.grey, fontSize: 13),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                dateFormat.format(_currentDate).toUpperCase(),
+                                style: TextStyle(
+                                  color: Colors.teal.shade800,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.4,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                total == 0 ? 'Brak dawek na ten dzień' : '$taken z $total dawek',
+                                style: const TextStyle(
+                                  color: Colors.black87,
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                total == 0
+                                    ? 'Tego dnia nie masz zaplanowanych leków.'
+                                    : taken == total
+                                        ? 'Wszystkie leki na ten dzień przyjęte'
+                                        : 'Pozostało ${total - taken} do przyjęcia',
+                                style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+                              ),
+                            ],
                           ),
+                        ),
+                        if (total > 0) ...[
+                          const SizedBox(width: 14),
+                          SizedBox(
+                            width: 64,
+                            height: 64,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                CircularProgressIndicator(
+                                  value: progress,
+                                  strokeWidth: 6,
+                                  backgroundColor: Colors.grey.shade200,
+                                  color: const Color(0xFF0F766E),
+                                ),
+                                Center(
+                                  child: Text(
+                                    '${(progress * 100).toInt()}%',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 14,
+                                      color: Colors.black87,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
                     ),
-                  )
-                else ...[
-                  if (morningDoses.isNotEmpty)
-                    _buildTimeOfDaySection(
-                      title: 'RANO · DO 12:00',
-                      icon: Icons.wb_sunny_outlined,
-                      iconColor: Colors.amber.shade700,
-                      doses: morningDoses,
+                  ),
+
+                  if (profileDoses.isNotEmpty || _searchQuery.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: Colors.grey.shade300),
+                      ),
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: (val) => setState(() => _searchQuery = val),
+                        style: const TextStyle(fontSize: 14),
+                        decoration: InputDecoration(
+                          hintText: 'Szukaj leku lub terapii...',
+                          hintStyle: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+                          prefixIcon: const Icon(Icons.search, size: 20, color: Colors.teal),
+                          suffixIcon: _searchQuery.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.clear, size: 20, color: Colors.grey),
+                                  tooltip: 'Wyczyść wyszukiwanie',
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                )
+                              : null,
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                        ),
+                      ),
                     ),
-                  if (afternoonDoses.isNotEmpty)
-                    _buildTimeOfDaySection(
-                      title: 'POPOŁUDNIE · 12:00–18:00',
-                      icon: Icons.wb_sunny,
-                      iconColor: Colors.blue.shade700,
-                      doses: afternoonDoses,
-                    ),
-                  if (eveningDoses.isNotEmpty)
-                    _buildTimeOfDaySection(
-                      title: 'WIECZÓR · OD 18:00',
-                      icon: Icons.nights_stay_outlined,
-                      iconColor: Colors.indigo.shade700,
-                      doses: eveningDoses,
-                    ),
+                  ],
+
+                  const SizedBox(height: 18),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Harmonogram dawek',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                      ),
+                      if (_searchQuery.isNotEmpty)
+                        Text(
+                          'Wyniki: ${filteredDoses.length}',
+                          style: TextStyle(fontSize: 13, color: Colors.teal.shade800, fontWeight: FontWeight.bold),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  if (filteredDoses.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(28),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: Colors.grey.shade200),
+                      ),
+                      alignment: Alignment.center,
+                      child: Column(
+                        children: [
+                          Icon(
+                            _searchQuery.isNotEmpty ? Icons.search_off : Icons.event_available_outlined,
+                            size: 48,
+                            color: Colors.teal.shade300,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            _searchQuery.isNotEmpty
+                                ? 'Brak dawek pasujących do „$_searchQuery”'
+                                : 'Brak zaplanowanych leków na wybrany dzień',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 8),
+                          if (_searchQuery.isNotEmpty)
+                            TextButton(
+                              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _searchQuery = '');
+                              },
+                              child: const Text('Wyczyść filtr wyszukiwania', style: TextStyle(fontSize: 14)),
+                            )
+                          else ...[
+                            Text(
+                              'Możesz wybrać inny dzień powyżej albo dodać kolejny lek.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.grey.shade700, fontSize: 14),
+                            ),
+                            const SizedBox(height: 14),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF0F766E),
+                                foregroundColor: Colors.white,
+                                minimumSize: const Size(0, 48),
+                                padding: const EdgeInsets.symmetric(horizontal: 20),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                              onPressed: _openAddMedication,
+                              icon: const Icon(Icons.add),
+                              label: const Text('Dodaj lek', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                            ),
+                          ],
+                        ],
+                      ),
+                    )
+                  else ...[
+                    if (morningDoses.isNotEmpty)
+                      _buildTimeOfDaySection(
+                        title: 'RANO · DO 12:00',
+                        icon: Icons.wb_sunny_outlined,
+                        iconColor: Colors.orange.shade800,
+                        doses: morningDoses,
+                      ),
+                    if (afternoonDoses.isNotEmpty)
+                      _buildTimeOfDaySection(
+                        title: 'POPOŁUDNIE · 12:00–18:00',
+                        icon: Icons.wb_sunny,
+                        iconColor: Colors.blue.shade800,
+                        doses: afternoonDoses,
+                      ),
+                    if (eveningDoses.isNotEmpty)
+                      _buildTimeOfDaySection(
+                        title: 'WIECZÓR · OD 18:00',
+                        icon: Icons.nights_stay_outlined,
+                        iconColor: Colors.indigo.shade800,
+                        doses: eveningDoses,
+                      ),
+                  ],
                 ],
               ],
             ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: const Color(0xFF0F766E),
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text('Dodaj lek'),
-        onPressed: () async {
-          await Navigator.push(context, MaterialPageRoute(builder: (_) => const AddMedicationScreen()));
-          _loadDoses();
-        },
-      ),
+      floatingActionButton: isFirstStart
+          ? null
+          : FloatingActionButton.extended(
+              backgroundColor: const Color(0xFF0F766E),
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add),
+              label: const Text('Dodaj lek', style: TextStyle(fontWeight: FontWeight.bold)),
+              onPressed: _openAddMedication,
+            ),
     );
   }
 
@@ -427,24 +860,24 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
             child: Row(
               children: [
-                Icon(icon, size: 16, color: iconColor),
+                Icon(icon, size: 18, color: iconColor),
                 const SizedBox(width: 6),
                 Text(
                   title,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 13,
                     fontWeight: FontWeight.w800,
-                    color: Colors.grey.shade700,
-                    letterSpacing: 0.6,
+                    color: Colors.grey.shade800,
+                    letterSpacing: 0.4,
                   ),
                 ),
                 const Spacer(),
                 Text(
                   '$takenCount/${doses.length}',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 13,
                     fontWeight: FontWeight.bold,
-                    color: Colors.grey.shade600,
+                    color: Colors.grey.shade700,
                   ),
                 ),
               ],
@@ -458,6 +891,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _showDoseNoteDialog(DoseLog dose) async {
+    final previousNote = dose.notes;
     final controller = TextEditingController(text: dose.notes ?? '');
     final result = await showDialog<String?>(
       context: context,
@@ -487,10 +921,12 @@ class _HomeScreenState extends State<HomeScreen> {
         actions: [
           if (dose.notes != null && dose.notes!.trim().isNotEmpty)
             TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
               onPressed: () => Navigator.pop(ctx, ''),
-              child: const Text('Usuń notatkę', style: TextStyle(color: Colors.redAccent)),
+              child: Text('Usuń notatkę', style: TextStyle(color: Colors.red.shade700)),
             ),
           TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
             onPressed: () => Navigator.pop(ctx, null),
             child: const Text('Anuluj'),
           ),
@@ -498,6 +934,7 @@ class _HomeScreenState extends State<HomeScreen> {
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF0F766E),
               foregroundColor: Colors.white,
+              minimumSize: const Size(0, 48),
             ),
             onPressed: () => Navigator.pop(ctx, controller.text),
             child: const Text('Zapisz'),
@@ -508,13 +945,25 @@ class _HomeScreenState extends State<HomeScreen> {
     controller.dispose();
 
     if (result != null) {
+      final deleted = result.trim().isEmpty && previousNote != null && previousNote.trim().isNotEmpty;
       await DatabaseService.instance.updateDoseNote(dose.id, result);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
           SnackBar(
-            content: Text(result.trim().isEmpty ? 'Usunięto notatkę do dawki.' : 'Zapisano notatkę do dawki.'),
-            duration: const Duration(seconds: 2),
-            backgroundColor: Colors.teal.shade800,
+            content: Text(deleted ? 'Usunięto notatkę do dawki.' : 'Zapisano notatkę do dawki.'),
+            duration: Duration(seconds: deleted ? 6 : 3),
+            backgroundColor: Colors.teal.shade900,
+            action: deleted
+                ? SnackBarAction(
+                    label: 'Cofnij',
+                    textColor: Colors.amber.shade200,
+                    onPressed: () async {
+                      await DatabaseService.instance.updateDoseNote(dose.id, previousNote);
+                    },
+                  )
+                : null,
           ),
         );
       }
@@ -527,23 +976,36 @@ class _HomeScreenState extends State<HomeScreen> {
     final isSkipped = dose.status == DoseStatus.skipped;
     final hasInstructions = dose.instructions != null && dose.instructions!.trim().isNotEmpty;
     final hasNotes = dose.notes != null && dose.notes!.trim().isNotEmpty;
+    final statusInfo = buildDoseStatusPresentation(dose);
+    final isHighlighted = _highlightedDoseId == dose.id;
+    final personName = dose.profileName ?? 'Mój profil';
+    final personColor = _profileColorForName(personName);
+    final key = _doseKeys.putIfAbsent(dose.id, () => GlobalKey());
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+    return AnimatedContainer(
+      key: key,
+      duration: const Duration(milliseconds: 300),
+      margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isHighlighted ? Colors.teal.shade50 : Colors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: isTaken
-              ? Colors.green.shade200
-              : (isSnoozed ? Colors.amber.shade300 : Colors.grey.shade200),
+          width: isHighlighted ? 2.2 : 1,
+          color: isHighlighted
+              ? const Color(0xFF0F766E)
+              : (isTaken
+                  ? Colors.green.shade300
+                  : (statusInfo.isLate
+                      ? Colors.red.shade300
+                      : (isSnoozed ? Colors.orange.shade300 : Colors.grey.shade300))),
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
@@ -551,18 +1013,20 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: isTaken
                       ? Colors.green.shade50
                       : (isSnoozed
-                          ? Colors.amber.shade50
-                          : (isSkipped ? Colors.grey.shade200 : Colors.grey.shade100)),
+                          ? Colors.orange.shade50
+                          : (isSkipped ? Colors.grey.shade200 : (statusInfo.isLate ? Colors.red.shade50 : Colors.grey.shade100))),
                   borderRadius: BorderRadius.circular(11),
                 ),
                 child: Text(
                   dose.effectiveTime,
                   style: TextStyle(
                     fontWeight: FontWeight.w800,
-                    fontSize: 13,
+                    fontSize: 14,
                     color: isTaken
-                        ? Colors.green.shade800
-                        : (isSkipped ? Colors.grey.shade600 : Colors.black87),
+                        ? Colors.green.shade900
+                        : (isSkipped
+                            ? Colors.grey.shade700
+                            : (statusInfo.isLate ? Colors.red.shade900 : Colors.black87)),
                   ),
                 ),
               ),
@@ -574,60 +1038,149 @@ class _HomeScreenState extends State<HomeScreen> {
                     Text(
                       dose.medicationName ?? 'Lek',
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: 16,
                         fontWeight: FontWeight.bold,
                         decoration: (isTaken || isSkipped) ? TextDecoration.lineThrough : null,
-                        color: (isTaken || isSkipped) ? Colors.grey.shade500 : Colors.black87,
+                        color: (isTaken || isSkipped) ? Colors.grey.shade600 : Colors.black87,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(
-                      _selectedProfile == null
-                          ? '${dose.formattedDose} · ${dose.therapyName ?? "Terapia"} · ${dose.profileName ?? "Mój profil"}'
-                          : '${dose.formattedDose} · ${dose.therapyName ?? "Terapia"}',
-                      style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                      '${dose.formattedDose} · ${dose.therapyName ?? "Terapia"}',
+                      style: TextStyle(color: Colors.grey.shade800, fontSize: 13),
                     ),
+                    if (_selectedProfile == null && _profiles.length > 1) ...[
+                      const SizedBox(height: 5),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: personColor.withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: personColor.withOpacity(0.4)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: personColor,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              personName,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.grey.shade900,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
-              IconButton(
-                icon: Icon(
-                  hasNotes ? Icons.sticky_note_2 : Icons.edit_note_outlined,
-                  size: 20,
-                  color: hasNotes ? Colors.amber.shade800 : Colors.grey.shade500,
-                ),
-                tooltip: hasNotes ? 'Edytuj notatkę' : 'Dodaj notatkę',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _showDoseNoteDialog(dose),
-              ),
-              Text(
-                isTaken
-                    ? 'Wzięte'
-                    : (isSnoozed ? 'Odłożone' : (isSkipped ? 'Pominięte' : 'Plan')),
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: isTaken
-                      ? Colors.green.shade700
-                      : (isSnoozed
-                          ? Colors.amber.shade800
-                          : (isSkipped ? Colors.grey.shade500 : Colors.grey.shade600)),
-                ),
+              PopupMenuButton<String>(
+                tooltip: 'Więcej opcji dawki',
+                icon: Icon(Icons.more_vert, color: Colors.grey.shade700),
+                onSelected: (value) async {
+                  if (value == 'note') {
+                    await _showDoseNoteDialog(dose);
+                  } else if (value == 'skip') {
+                    final confirmed = await confirmSkipDoseDialog(context, dose);
+                    if (confirmed && mounted) {
+                      await DatabaseService.instance.markDoseAsSkipped(dose.id);
+                      if (mounted) {
+                        showDoseUndoSnackBar(
+                          context,
+                          message: 'Pominięto: ${dose.medicationName ?? "Lek"}',
+                          doseId: dose.id,
+                        );
+                      }
+                    }
+                  } else if (value == 'undo') {
+                    await DatabaseService.instance.undoDoseStatus(dose.id);
+                  }
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'note',
+                    child: Row(
+                      children: [
+                        Icon(hasNotes ? Icons.sticky_note_2 : Icons.edit_note_outlined, size: 20),
+                        const SizedBox(width: 10),
+                        Text(hasNotes ? 'Edytuj notatkę' : 'Dodaj notatkę'),
+                      ],
+                    ),
+                  ),
+                  if (!isTaken && !isSkipped)
+                    const PopupMenuItem(
+                      value: 'skip',
+                      child: Row(
+                        children: [
+                          Icon(Icons.do_not_disturb_on_outlined, size: 20),
+                          SizedBox(width: 10),
+                          Text('Pomiń dawkę'),
+                        ],
+                      ),
+                    )
+                  else
+                    const PopupMenuItem(
+                      value: 'undo',
+                      child: Row(
+                        children: [
+                          Icon(Icons.undo, size: 20),
+                          SizedBox(width: 10),
+                          Text('Cofnij status'),
+                        ],
+                      ),
+                    ),
+                ],
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: statusInfo.backgroundColor,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(statusInfo.icon, size: 15, color: statusInfo.color),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    statusInfo.label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: statusInfo.color,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           if (hasInstructions) ...[
             const SizedBox(height: 8),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.info_outline, size: 14, color: Colors.teal.shade700),
+                Icon(Icons.info_outline, size: 16, color: Colors.teal.shade800),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     dose.instructions!.trim(),
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 13,
                       color: Colors.teal.shade900,
                       fontWeight: FontWeight.w500,
                     ),
@@ -637,29 +1190,29 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
           if (hasNotes) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             InkWell(
               onTap: () => _showDoseNoteDialog(dose),
               borderRadius: BorderRadius.circular(8),
               child: Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 decoration: BoxDecoration(
                   color: Colors.amber.shade50,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.amber.shade200),
+                  border: Border.all(color: Colors.amber.shade300),
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.sticky_note_2_outlined, size: 14, color: Colors.amber.shade900),
+                    Icon(Icons.sticky_note_2_outlined, size: 16, color: Colors.brown.shade800),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         dose.notes!.trim(),
-                        style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
+                        style: TextStyle(fontSize: 13, color: Colors.brown.shade900),
                       ),
                     ),
-                    Icon(Icons.edit, size: 12, color: Colors.amber.shade800),
+                    Icon(Icons.edit, size: 14, color: Colors.brown.shade800),
                   ],
                 ),
               ),
@@ -667,68 +1220,95 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
           if (!isTaken && !isSkipped) ...[
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0F766E),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ValueListenableBuilder<AppPreferences>(
+              valueListenable: AppPreferencesController.instance.notifier,
+              builder: (context, prefs, _) {
+                final btnHeight = prefs.simpleModeEnabled ? 56.0 : 48.0;
+                final labelSize = prefs.simpleModeEnabled ? 16.5 : 15.0;
+                return Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: Semantics(
+                        button: true,
+                        label: 'Oznacz jako przyjęte: ${dose.medicationName ?? "Lek"}',
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF0F766E),
+                            foregroundColor: Colors.white,
+                            minimumSize: Size(0, btnHeight),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          icon: Icon(Icons.check, size: prefs.simpleModeEnabled ? 22 : 18),
+                          label: Text(
+                            'Przyjęte',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: labelSize),
+                          ),
+                          onPressed: () async {
+                            final confirmed = await confirmFutureDoseIfNeeded(context, dose);
+                            if (!confirmed || !mounted) return;
+                            await DatabaseService.instance.markDoseAsTaken(dose.id);
+                            if (mounted) {
+                              showDoseUndoSnackBar(
+                                context,
+                                message: 'Oznaczono jako przyjęte: ${dose.medicationName ?? "Lek"}',
+                                doseId: dose.id,
+                              );
+                            }
+                          },
+                        ),
+                      ),
                     ),
-                    icon: const Icon(Icons.check, size: 16),
-                    label: const Text('Wziąłem', style: TextStyle(fontWeight: FontWeight.bold)),
-                    onPressed: () async {
-                      await DatabaseService.instance.markDoseAsTaken(dose.id);
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Semantics(
+                        button: true,
+                        label: 'Odłóż dawkę: ${dose.medicationName ?? "Lek"}',
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: Size(0, btnHeight),
+                            foregroundColor: Colors.grey.shade900,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          icon: Icon(Icons.snooze, size: prefs.simpleModeEnabled ? 20 : 18),
+                          label: Text(
+                            'Odłóż',
+                            style: TextStyle(fontSize: prefs.simpleModeEnabled ? 15 : 14, fontWeight: FontWeight.w600),
+                          ),
+                          onPressed: () {
+                            SnoozeBottomSheet.show(
+                              context,
+                              medicationName: dose.medicationName ?? 'Lek',
+                              onSnoozeSelected: (mins) async {
+                                await DatabaseService.instance.snoozeDose(dose.id, mins);
+                                if (mounted) {
+                                  showDoseUndoSnackBar(
+                                    context,
+                                    message: 'Odłożono o $mins min: ${dose.medicationName ?? "Lek"}',
+                                    doseId: dose.id,
+                                  );
+                                }
+                              },
+                            );
+                          },
+                        ),
+                      ),
                     ),
-                    icon: const Icon(Icons.snooze, size: 16),
-                    label: const Text('Odłóż'),
-                    onPressed: () {
-                      SnoozeBottomSheet.show(
-                        context,
-                        medicationName: dose.medicationName ?? 'Lek',
-                        onSnoozeSelected: (mins) async {
-                          await DatabaseService.instance.snoozeDose(dose.id, mins);
-                        },
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(width: 4),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.grey.shade600,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                  ),
-                  onPressed: () async {
-                    await DatabaseService.instance.markDoseAsSkipped(dose.id);
-                  },
-                  child: const Text('Pomiń', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ] else ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(
                 style: TextButton.styleFrom(
                   foregroundColor: Colors.teal.shade800,
-                  visualDensity: VisualDensity.compact,
+                  minimumSize: const Size(0, 48),
                 ),
-                icon: const Icon(Icons.undo, size: 15),
-                label: const Text('Cofnij', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                icon: const Icon(Icons.undo, size: 18),
+                label: const Text('Cofnij', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                 onPressed: () async {
                   await DatabaseService.instance.undoDoseStatus(dose.id);
                 },
@@ -739,83 +1319,4 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
-
-  void _showBackgroundNotificationDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.alarm_on, color: Colors.teal),
-            SizedBox(width: 8),
-            Text('Powiadomienia w tle', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Aplikacja MedPlaner wysyła dokładne alarmy z poziomu systemu Android nawet wtedy, gdy aplikacja jest całkowicie ZAMKNIĘTA lub ekran jest wygaszony.',
-                style: TextStyle(fontSize: 13, height: 1.4),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.amber.shade50,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.amber.shade300),
-                ),
-                child: const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Wymagane ustawienia Androida:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.brown)),
-                    SizedBox(height: 4),
-                    Text('1. Bateria -> "Bez ograniczeń" (Unrestricted) zamiast "Zoptymalizowane".', style: TextStyle(fontSize: 11)),
-                    Text('2. Uprawnienie "Alarmy i przypomnienia" włączone w ustawieniach aplikacji.', style: TextStyle(fontSize: 11)),
-                    Text('3. Dla Xiaomi / Huawei: Włącz "Autostart".', style: TextStyle(fontSize: 11)),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              const Text(
-                'Możesz przetestować powiadomienie za 5 sekund. Kliknij przycisk poniżej, wyjdź na pulpit lub zablokuj ekran!',
-                style: TextStyle(fontSize: 12, color: Colors.black87),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Zamknij'),
-          ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.teal.shade800,
-              foregroundColor: Colors.white,
-            ),
-            icon: const Icon(Icons.timer, size: 16),
-            label: const Text('Test za 5 sek (zablokuj ekran)'),
-            onPressed: () async {
-              Navigator.pop(ctx);
-              await NotificationService.instance.scheduleTestBackgroundNotification(secondsDelay: 5);
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Zaplanowano test za 5 sekund! Możesz zablokować telefon.'),
-                    backgroundColor: Colors.teal,
-                    duration: Duration(seconds: 4),
-                  ),
-                );
-              }
-            },
-          ),
-        ],
-      ),
-    );
-  }
 }
-

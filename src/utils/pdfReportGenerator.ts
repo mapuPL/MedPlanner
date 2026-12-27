@@ -129,7 +129,7 @@ function buildTherapyPdfDocument(report: TherapyPdfReportData): jsPDF {
   doc.setFont(FONT_FAMILY, 'normal');
   doc.setFontSize(7);
   doc.setTextColor(71, 85, 105);
-  doc.text('Skuteczność ogólna', badgeX + badgeW / 2, y + 9, { align: 'center' });
+  doc.text('Przyjęte dawki', badgeX + badgeW / 2, y + 9, { align: 'center' });
   doc.setFont(FONT_FAMILY, 'bold');
   doc.setFontSize(13);
   doc.setTextColor(15, 118, 110);
@@ -158,9 +158,9 @@ function buildTherapyPdfDocument(report: TherapyPdfReportData): jsPDF {
   );
   y += 14;
 
-  // --- SEKCJA 1: PODSUMOWANIE WYBRANYCH TERAPII I SKUTECZNOŚCI ---
+  // --- SEKCJA 1: PODSUMOWANIE WYBRANYCH TERAPII I PRZYJĘTYCH DAWEK ---
   drawSectionHeading(
-    '1. Podsumowanie wybranych terapii i skuteczności',
+    '1. Podsumowanie wybranych terapii i przyjętych dawek',
     'Obliczenia dotyczą wyłącznie dni aktywnego dawkowania każdego leku w wybranym zakresie dat.'
   );
 
@@ -177,7 +177,7 @@ function buildTherapyPdfDocument(report: TherapyPdfReportData): jsPDF {
       { label: 'Lek i aktualna dawka', x: marginX + 42, width: 58 },
       { label: 'Godziny', x: marginX + 100, width: 32 },
       { label: 'Przyjęte / Zapl.', x: marginX + 132, width: 28, align: 'right' as const },
-      { label: 'Skuteczność', x: marginX + 160, width: 22, align: 'right' as const },
+      { label: '% przyjętych', x: marginX + 160, width: 22, align: 'right' as const },
     ];
     drawTableHeader(s1Cols);
 

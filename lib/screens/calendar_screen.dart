@@ -3,7 +3,10 @@ import 'package:intl/intl.dart';
 import '../models/dose_log.dart';
 import '../models/user_profile.dart';
 import '../services/database_service.dart';
+import '../widgets/dose_feedback_helper.dart';
 import '../widgets/profile_manager_sheet.dart';
+import '../widgets/snooze_bottom_sheet.dart';
+import 'add_medication_screen.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -15,7 +18,7 @@ class CalendarScreen extends StatefulWidget {
 class _CalendarScreenState extends State<CalendarScreen> {
   late DateTime _selectedDate;
   late DateTime _displayedMonth;
-  bool _isMonthExpanded = true; // Domyślnie rozwinięta siatka miesiąca
+  bool _isMonthExpanded = false; // Domyślnie prosty widok tygodnia
 
   List<DoseLog> _doses = [];
   List<UserProfile> _profiles = [];
@@ -221,7 +224,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          if (_profiles.isNotEmpty) ...[
+          if (_profiles.length > 1) ...[
             ProfileFilterBar(
               profiles: _profiles,
               selectedProfile: _selectedProfile,
@@ -322,16 +325,16 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 ..._buildCalendarRows(today),
 
                 const Divider(height: 18),
-                // Legenda kolorów kropek
+                // Legenda kolorów i ikon
                 Wrap(
                   alignment: WrapAlignment.center,
                   spacing: 14,
-                  runSpacing: 6,
+                  runSpacing: 8,
                   children: [
-                    _buildLegendItem(Colors.green.shade600, 'Przyjęte'),
-                    _buildLegendItem(Colors.orange.shade600, 'Częściowo'),
-                    _buildLegendItem(Colors.redAccent.shade400, 'Braki'),
-                    _buildLegendItem(Colors.blue.shade600, 'Plan'),
+                    _buildLegendItem(Colors.green.shade700, Icons.check_circle, 'Przyjęte'),
+                    _buildLegendItem(Colors.orange.shade800, Icons.timelapse, 'Częściowo'),
+                    _buildLegendItem(Colors.red.shade700, Icons.warning_amber_rounded, 'Braki'),
+                    _buildLegendItem(Colors.blue.shade700, Icons.schedule, 'Do przyjęcia'),
                   ],
                 ),
               ],
@@ -341,14 +344,15 @@ class _CalendarScreenState extends State<CalendarScreen> {
           const SizedBox(height: 16),
 
           // Nagłówek wybranego dnia
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
             children: [
-              Expanded(
-                child: Text(
-                  selectedDateLabel[0].toUpperCase() + selectedDateLabel.substring(1),
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-                ),
+              Text(
+                selectedDateLabel[0].toUpperCase() + selectedDateLabel.substring(1),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
               ),
               Text(
                 '$takenTotal z ${profileDoses.length} dawek',
@@ -377,15 +381,35 @@ class _CalendarScreenState extends State<CalendarScreen> {
               ),
               child: Column(
                 children: [
-                  Icon(Icons.calendar_today_outlined, size: 36, color: Colors.grey.shade300),
+                  Icon(Icons.calendar_today_outlined, size: 40, color: Colors.teal.shade300),
                   const SizedBox(height: 10),
                   Text(
                     'Brak zaplanowanych leków w dniu ${DateFormat('d MMMM y', 'pl_PL').format(_selectedDate)}.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: Colors.grey.shade700,
+                      fontSize: 14,
+                      color: Colors.grey.shade800,
                       fontWeight: FontWeight.w600,
                     ),
+                  ),
+                  const SizedBox(height: 14),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0F766E),
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Dodaj lek', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                    onPressed: () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const AddMedicationScreen()),
+                      );
+                      _loadCalendarData();
+                    },
                   ),
                 ],
               ),
@@ -465,49 +489,56 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   !_isMonthExpanded || (day.month == _displayedMonth.month && day.year == _displayedMonth.year);
               final status = _monthStatuses[dateStr] ?? DayScheduleStatus.none;
               final dotColor = _dotColorForStatus(status, isSelected: isSelected);
+              final statusSpeech = _statusSemanticLabel(status);
+              final daySpeech = '${DateFormat('d MMMM y', 'pl_PL').format(day)}: $statusSpeech';
 
               return Expanded(
-                child: InkWell(
-                  onTap: () => _selectDay(day),
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 44),
-                    margin: const EdgeInsets.symmetric(horizontal: 2),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? const Color(0xFF0F766E)
-                          : (isToday ? const Color(0xFFCCFBF1).withOpacity(0.45) : Colors.transparent),
-                      borderRadius: BorderRadius.circular(12),
-                      border: isToday && !isSelected
-                          ? Border.all(color: const Color(0xFF0F766E), width: 1.3)
-                          : null,
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          '${day.day}',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: isSelected || isToday ? FontWeight.w800 : FontWeight.w600,
-                            color: isSelected
-                                ? Colors.white
-                                : (inCurrentMonth ? Colors.black87 : Colors.grey.shade400),
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                child: Semantics(
+                  button: true,
+                  selected: isSelected,
+                  label: daySpeech,
+                  child: InkWell(
+                    onTap: () => _selectDay(day),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? const Color(0xFF0F766E)
+                            : (isToday ? const Color(0xFFCCFBF1).withOpacity(0.45) : Colors.transparent),
+                        borderRadius: BorderRadius.circular(12),
+                        border: isToday && !isSelected
+                            ? Border.all(color: const Color(0xFF0F766E), width: 1.3)
+                            : null,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            '${day.day}',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: isSelected || isToday ? FontWeight.w800 : FontWeight.w600,
+                              color: isSelected
+                                  ? Colors.white
+                                  : (inCurrentMonth ? Colors.black87 : Colors.grey.shade400),
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 3),
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: inCurrentMonth || isSelected
-                                ? dotColor
-                                : dotColor.withOpacity(0.35),
+                          const SizedBox(height: 3),
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: inCurrentMonth || isSelected
+                                  ? dotColor
+                                  : dotColor.withOpacity(0.35),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -520,21 +551,35 @@ class _CalendarScreenState extends State<CalendarScreen> {
     return rows;
   }
 
-  Widget _buildLegendItem(Color color, String label) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 5),
-        Text(
-          label,
-          style: TextStyle(fontSize: 11, color: Colors.grey.shade600, fontWeight: FontWeight.w600),
-        ),
-      ],
+  String _statusSemanticLabel(DayScheduleStatus status) {
+    switch (status) {
+      case DayScheduleStatus.complete:
+        return 'wszystkie dawki przyjęte';
+      case DayScheduleStatus.partial:
+        return 'część dawek przyjęta';
+      case DayScheduleStatus.missed:
+        return 'brak potwierdzenia części dawek';
+      case DayScheduleStatus.upcoming:
+        return 'zaplanowane dawki do przyjęcia';
+      case DayScheduleStatus.none:
+        return 'brak zaplanowanych dawek';
+    }
+  }
+
+  Widget _buildLegendItem(Color color, IconData icon, String label) {
+    return Semantics(
+      label: 'Legenda: $label',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(fontSize: 13, color: Colors.grey.shade800, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
     );
   }
 
@@ -544,17 +589,20 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final isSnoozed = d.status == DoseStatus.snoozed;
     final hasInstructions = d.instructions != null && d.instructions!.trim().isNotEmpty;
     final hasNotes = d.notes != null && d.notes!.trim().isNotEmpty;
+    final statusInfo = buildDoseStatusPresentation(d);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isTaken ? Colors.green.shade50.withOpacity(0.45) : const Color(0xFFF8FAFC),
+        color: isTaken ? Colors.green.shade50.withOpacity(0.55) : const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isTaken
-              ? Colors.green.shade200
-              : (isSnoozed ? Colors.amber.shade300 : Colors.grey.shade200),
+              ? Colors.green.shade300
+              : (statusInfo.isLate
+                  ? Colors.red.shade300
+                  : (isSnoozed ? Colors.orange.shade300 : Colors.grey.shade300)),
         ),
       ),
       child: Column(
@@ -563,7 +611,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(8),
@@ -573,7 +621,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   d.effectiveTime,
                   style: const TextStyle(
                     fontWeight: FontWeight.w800,
-                    fontSize: 12,
+                    fontSize: 13,
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -586,17 +634,62 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     Text(
                       d.medicationName ?? 'Lek',
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: 15,
                         fontWeight: FontWeight.bold,
                         decoration: (isTaken || isSkipped) ? TextDecoration.lineThrough : null,
-                        color: (isTaken || isSkipped) ? Colors.grey.shade500 : Colors.black87,
+                        color: (isTaken || isSkipped) ? Colors.grey.shade600 : Colors.black87,
                       ),
                     ),
                     Text(
                       hasInstructions ? '${d.formattedDose} · ${d.instructions!.trim()}' : d.formattedDose,
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                      style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
                     ),
                   ],
+                ),
+              ),
+              if (!isTaken && !isSkipped)
+                PopupMenuButton<String>(
+                  tooltip: 'Więcej opcji',
+                  icon: Icon(Icons.more_vert, color: Colors.grey.shade700),
+                  onSelected: (value) async {
+                    if (value == 'skip') {
+                      final confirmed = await confirmSkipDoseDialog(context, d);
+                      if (confirmed && mounted) {
+                        await DatabaseService.instance.markDoseAsSkipped(d.id);
+                        if (mounted) {
+                          showDoseUndoSnackBar(
+                            context,
+                            message: 'Pominięto: ${d.medicationName ?? "Lek"}',
+                            doseId: d.id,
+                          );
+                        }
+                      }
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: 'skip',
+                      child: Row(
+                        children: [
+                          Icon(Icons.do_not_disturb_on_outlined, size: 20),
+                          SizedBox(width: 10),
+                          Text('Pomiń dawkę'),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Icon(statusInfo.icon, size: 15, color: statusInfo.color),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  statusInfo.label,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: statusInfo.color),
                 ),
               ),
             ],
@@ -605,83 +698,83 @@ class _CalendarScreenState extends State<CalendarScreen> {
             const SizedBox(height: 6),
             Text(
               'Notatka: ${d.notes!.trim()}',
-              style: TextStyle(fontSize: 11, color: Colors.amber.shade900, fontWeight: FontWeight.w500),
+              style: TextStyle(fontSize: 13, color: Colors.brown.shade900, fontWeight: FontWeight.w500),
             ),
           ],
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           if (!isTaken && !isSkipped)
             Row(
               children: [
                 Expanded(
+                  flex: 2,
                   child: ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF0F766E),
                       foregroundColor: Colors.white,
-                      minimumSize: const Size(0, 38),
-                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      minimumSize: const Size(0, 48),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
-                    icon: const Icon(Icons.check, size: 16),
-                    label: const Text('Wziąłem', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                    icon: const Icon(Icons.check, size: 18),
+                    label: const Text('Przyjęte', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
                     onPressed: () async {
+                      final confirmed = await confirmFutureDoseIfNeeded(context, d);
+                      if (!confirmed || !mounted) return;
                       await DatabaseService.instance.markDoseAsTaken(d.id);
+                      if (mounted) {
+                        showDoseUndoSnackBar(
+                          context,
+                          message: 'Oznaczono jako przyjęte: ${d.medicationName ?? "Lek"}',
+                          doseId: d.id,
+                        );
+                      }
                     },
                   ),
                 ),
                 const SizedBox(width: 8),
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.grey.shade700,
-                    minimumSize: const Size(0, 38),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.grey.shade900,
+                      minimumSize: const Size(0, 48),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    icon: const Icon(Icons.snooze, size: 17),
+                    label: const Text('Odłóż', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    onPressed: () {
+                      SnoozeBottomSheet.show(
+                        context,
+                        medicationName: d.medicationName ?? 'Lek',
+                        onSnoozeSelected: (mins) async {
+                          await DatabaseService.instance.snoozeDose(d.id, mins);
+                          if (mounted) {
+                            showDoseUndoSnackBar(
+                              context,
+                              message: 'Odłożono o $mins min: ${d.medicationName ?? "Lek"}',
+                              doseId: d.id,
+                            );
+                          }
+                        },
+                      );
+                    },
                   ),
-                  onPressed: () async {
-                    await DatabaseService.instance.markDoseAsSkipped(d.id);
-                  },
-                  child: const Text('Pomiń', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                 ),
               ],
             )
           else
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      isTaken ? Icons.check_circle : Icons.do_not_disturb_on_outlined,
-                      size: 16,
-                      color: isTaken ? Colors.green.shade700 : Colors.grey.shade600,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      isTaken
-                          ? (d.actualTakenTime != null
-                              ? 'Wzięte o ${DateFormat('HH:mm').format(d.actualTakenTime!)}'
-                              : 'Wzięte')
-                          : 'Pominięte',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: isTaken ? Colors.green.shade700 : Colors.grey.shade600,
-                      ),
-                    ),
-                  ],
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.teal.shade800,
+                  minimumSize: const Size(0, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                 ),
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.teal.shade800,
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                  ),
-                  icon: const Icon(Icons.undo, size: 15),
-                  label: const Text('Cofnij', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                  onPressed: () async {
-                    await DatabaseService.instance.undoDoseStatus(d.id);
-                  },
-                ),
-              ],
+                icon: const Icon(Icons.undo, size: 18),
+                label: const Text('Cofnij', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                onPressed: () async {
+                  await DatabaseService.instance.undoDoseStatus(d.id);
+                },
+              ),
             ),
         ],
       ),

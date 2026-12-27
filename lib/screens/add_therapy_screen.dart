@@ -142,7 +142,7 @@ class _AddTherapyScreenState extends State<AddTherapyScreen> {
 
     if (mounted) {
       if (Navigator.canPop(context)) {
-        Navigator.pop(context, true);
+        Navigator.pop(context, therapy);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -177,7 +177,7 @@ class _AddTherapyScreenState extends State<AddTherapyScreen> {
                   child: DropdownButtonFormField<String>(
                     value: dropdownValue,
                     decoration: const InputDecoration(
-                      labelText: 'Profil osoby',
+                      labelText: 'Osoba',
                       border: OutlineInputBorder(),
                       prefixIcon: Icon(Icons.person_outline),
                     ),
@@ -208,10 +208,11 @@ class _AddTherapyScreenState extends State<AddTherapyScreen> {
                 const SizedBox(width: 8),
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 48),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
                   ),
                   icon: const Icon(Icons.person_add_alt_1, size: 18),
-                  label: const Text('+ Nowy profil', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  label: const Text('+ Nowa osoba', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
                   onPressed: () async {
                     final created = await QuickAddProfileDialog.show(context);
                     if (created != null) {
@@ -265,7 +266,7 @@ class _AddTherapyScreenState extends State<AddTherapyScreen> {
                   _isActive
                       ? 'Generuje dawki na ekranie „Dziś” i wysyła powiadomienia.'
                       : 'Nie generuje bieżących dawek ani alarmów, ale zachowuje historię.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
                 ),
                 onChanged: (val) => setState(() => _isActive = val),
               ),
@@ -377,22 +378,30 @@ class _AddTherapyScreenState extends State<AddTherapyScreen> {
             const SizedBox(height: 20),
             const Text('Kolor wyróżniający:', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            Row(
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
               children: _colorOptions.map((hex) {
                 final color = Color(int.parse(hex.replaceFirst('#', '0xFF')));
                 final isSelected = _selectedColor == hex;
-                return GestureDetector(
+                return InkWell(
+                  borderRadius: BorderRadius.circular(24),
                   onTap: () => setState(() => _selectedColor = hex),
-                  child: Container(
-                    margin: const EdgeInsets.only(right: 12),
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: color,
-                      shape: BoxShape.circle,
-                      border: isSelected ? Border.all(color: Colors.black, width: 3) : null,
+                  child: SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: Center(
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                          border: isSelected ? Border.all(color: Colors.black, width: 3) : null,
+                        ),
+                        child: isSelected ? const Icon(Icons.check, color: Colors.white, size: 20) : null,
+                      ),
                     ),
-                    child: isSelected ? const Icon(Icons.check, color: Colors.white, size: 20) : null,
                   ),
                 );
               }).toList(),

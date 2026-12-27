@@ -62,6 +62,7 @@ export const TherapyPdfReportModal: React.FC<TherapyPdfReportModalProps> = ({
   const [endDate, setEndDate] = useState<string>(todayStr);
   const [detailLevel, setDetailLevel] = useState<TherapyPdfDetailLevel>('summary');
   const [downloadedFilename, setDownloadedFilename] = useState<string | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
   const [activePreset, setActivePreset] = useState<7 | 30 | 90 | null>(30);
 
   // Synchronize default profile & therapies when opening
@@ -151,13 +152,22 @@ export const TherapyPdfReportModal: React.FC<TherapyPdfReportModalProps> = ({
     reportData.endDate
   );
 
+  const dateRangeInvalid = Boolean(startDate && endDate && startDate > endDate);
+
   const handleDownloadPdf = () => {
-    const savedName = downloadTherapyReportPdf(reportData);
-    setDownloadedFilename(savedName);
+    if (dateRangeInvalid) return;
+    setPdfError(null);
+    try {
+      const savedName = downloadTherapyReportPdf(reportData);
+      setDownloadedFilename(savedName);
+    } catch {
+      setPdfError('Nie udało się wygenerować pliku PDF. Sprawdź wybrane dane i spróbuj ponownie.');
+    }
   };
 
   const canGenerate =
-    includeAllTherapies ? profileTherapies.length > 0 : selectedTherapyIds.length > 0;
+    !dateRangeInvalid &&
+    (includeAllTherapies ? profileTherapies.length > 0 : selectedTherapyIds.length > 0);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
@@ -203,7 +213,7 @@ export const TherapyPdfReportModal: React.FC<TherapyPdfReportModalProps> = ({
                 htmlFor="pdf-profile-select"
                 className="block text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-1.5"
               >
-                1. Pacjent (profil)
+                1. Osoba
               </label>
               <select
                 id="pdf-profile-select"
@@ -239,13 +249,13 @@ export const TherapyPdfReportModal: React.FC<TherapyPdfReportModalProps> = ({
                     }}
                     className="w-4 h-4 accent-teal-700 rounded"
                   />
-                  <span>Wszystkie terapie profilu</span>
+                  <span>Wszystkie terapie osoby</span>
                 </label>
               </div>
 
               {profileTherapies.length === 0 ? (
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
-                  Wybrany profil nie ma jeszcze przypisanych terapii.
+                  Wybrana osoba nie ma jeszcze przypisanych terapii.
                 </div>
               ) : (
                 <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
@@ -276,7 +286,11 @@ export const TherapyPdfReportModal: React.FC<TherapyPdfReportModalProps> = ({
                             <p className="text-xs font-bold truncate">{th.name}</p>
                             <p className="text-[11px] text-slate-500 tabular-nums">
                               {medsCount} {medsCount === 1 ? 'lek' : 'leków'} ·{' '}
-                              {th.isActive ? 'Aktywna' : 'Wstrzymana'}
+                              {th.archivedAt
+                                ? 'Zarchiwizowana'
+                                : th.isActive
+                                ? 'Aktywna'
+                                : 'Wstrzymana'}
                             </p>
                           </div>
                         </div>
@@ -347,6 +361,13 @@ export const TherapyPdfReportModal: React.FC<TherapyPdfReportModalProps> = ({
                   />
                 </div>
               </div>
+
+              {dateRangeInvalid && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Data początkowa nie może być późniejsza niż końcowa.</span>
+                </div>
+              )}
             </div>
 
             {/* 4. Szczegółowość raportu */}
@@ -368,8 +389,8 @@ export const TherapyPdfReportModal: React.FC<TherapyPdfReportModalProps> = ({
                   }`}
                 >
                   <div className="text-xs font-extrabold">Podsumowanie dla lekarza (skrócone)</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Skuteczność terapii, oś zmian dawkowania oraz stan apteczki na 1–2 stronach A4.
+                  <div className="text-xs text-slate-600 mt-0.5">
+                    Przyjęte dawki, oś zmian dawkowania oraz stan apteczki na 1–2 stronach A4.
                   </div>
                 </button>
 
@@ -394,6 +415,20 @@ export const TherapyPdfReportModal: React.FC<TherapyPdfReportModalProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* Medical data privacy note */}
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200/90 text-amber-950 text-xs flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <p className="leading-snug">
+                Plik PDF zawiera dane o zdrowiu. Udostępniaj go wyłącznie zaufanym osobom lub lekarzowi.
+              </p>
+            </div>
+
+            {pdfError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+                {pdfError}
+              </div>
+            )}
 
             {downloadedFilename && (
               <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-start gap-2">
@@ -432,7 +467,7 @@ export const TherapyPdfReportModal: React.FC<TherapyPdfReportModalProps> = ({
                 </div>
 
                 <div className="bg-white text-teal-800 rounded-xl px-3.5 py-2 text-center shrink-0 tabular-nums">
-                  <div className="text-[10px] font-bold text-slate-500 uppercase">Skuteczność</div>
+                  <div className="text-[10px] font-bold text-slate-500 uppercase">Przyjęte</div>
                   <div className="text-xl font-black leading-tight">
                     {reportData.overallAdherencePercentage !== null
                       ? `${reportData.overallAdherencePercentage}%`
@@ -445,7 +480,7 @@ export const TherapyPdfReportModal: React.FC<TherapyPdfReportModalProps> = ({
               <section className="space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-extrabold text-teal-800 uppercase tracking-wide">
                   <ClipboardList className="w-3.5 h-3.5" />
-                  <span>1. Podsumowanie terapii i skuteczności</span>
+                  <span>1. Podsumowanie terapii i przyjętych dawek</span>
                 </div>
 
                 {reportData.therapySummaries.length === 0 ? (
@@ -467,12 +502,18 @@ export const TherapyPdfReportModal: React.FC<TherapyPdfReportModalProps> = ({
                             </span>
                             <span
                               className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                                th.isActive
+                                th.isArchived
+                                  ? 'bg-slate-200 text-slate-700'
+                                  : th.isActive
                                   ? 'bg-emerald-50 text-emerald-700'
                                   : 'bg-amber-50 text-amber-800'
                               }`}
                             >
-                              {th.isActive ? 'Aktywna' : 'Wstrzymana'}
+                              {th.isArchived
+                                ? 'Zarchiwizowana'
+                                : th.isActive
+                                ? 'Aktywna'
+                                : 'Wstrzymana'}
                             </span>
                           </div>
                           <span className="text-xs font-extrabold text-teal-800 tabular-nums shrink-0">
@@ -688,8 +729,9 @@ export const TherapyPdfReportModal: React.FC<TherapyPdfReportModalProps> = ({
             </button>
             <button
               type="button"
+              disabled={!canGenerate}
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-bold text-slate-700 transition-colors"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>Drukuj</span>
@@ -701,7 +743,7 @@ export const TherapyPdfReportModal: React.FC<TherapyPdfReportModalProps> = ({
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs transition-colors"
             >
               <FileDown className="w-4 h-4" />
-              <span>Pobierz PDF</span>
+              <span>Udostępnij PDF</span>
             </button>
           </div>
         </div>

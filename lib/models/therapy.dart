@@ -9,6 +9,7 @@ class Therapy {
   final DateTime? endDate;
   final bool isActive;
   final DateTime createdAt;
+  final DateTime? archivedAt;
 
   Therapy({
     required this.id,
@@ -21,7 +22,10 @@ class Therapy {
     this.endDate,
     this.isActive = true,
     required this.createdAt,
+    this.archivedAt,
   });
+
+  bool get isArchived => archivedAt != null;
 
   Therapy copyWith({
     String? id,
@@ -37,6 +41,8 @@ class Therapy {
     bool clearEndDate = false,
     bool? isActive,
     DateTime? createdAt,
+    DateTime? archivedAt,
+    bool clearArchivedAt = false,
   }) {
     return Therapy(
       id: id ?? this.id,
@@ -49,6 +55,7 @@ class Therapy {
       endDate: clearEndDate ? null : (endDate ?? this.endDate),
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
+      archivedAt: clearArchivedAt ? null : (archivedAt ?? this.archivedAt),
     );
   }
 
@@ -67,6 +74,7 @@ class Therapy {
       'end_date': endDate != null ? _formatYmd(endDate!) : null,
       'is_active': isActive ? 1 : 0,
       'created_at': createdAt.toIso8601String(),
+      'archived_at': archivedAt?.toIso8601String(),
     };
   }
 
@@ -74,6 +82,7 @@ class Therapy {
     final rawStart = map['start_date'] as String?;
     final rawEnd = map['end_date'] as String?;
     final rawCreated = map['created_at'] as String?;
+    final rawArchived = map['archived_at'] as String?;
 
     return Therapy(
       id: map['id'] as String,
@@ -92,6 +101,9 @@ class Therapy {
       createdAt: (rawCreated != null && rawCreated.trim().isNotEmpty)
           ? (DateTime.tryParse(rawCreated) ?? DateTime.now())
           : DateTime.now(),
+      archivedAt: (rawArchived != null && rawArchived.trim().isNotEmpty)
+          ? DateTime.tryParse(rawArchived.trim())
+          : null,
     );
   }
 }

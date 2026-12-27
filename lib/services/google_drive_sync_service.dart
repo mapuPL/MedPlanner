@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'database_service.dart';
 import 'notification_service.dart';
 
@@ -48,6 +49,14 @@ class SyncResult {
   final BackupInfo? backupInfo;
 
   SyncResult({required this.success, required this.message, this.backupInfo});
+}
+
+/// Pobrana do pliku tymczasowego kopia z Dysku Google (do podglądu przed przywróceniem)
+class DriveDownloadedBackup {
+  final File file;
+  final BackupInfo info;
+
+  const DriveDownloadedBackup({required this.file, required this.info});
 }
 
 class GoogleAuthException implements Exception {
@@ -113,10 +122,10 @@ class GoogleDriveSyncService {
           errorStr.contains('code: 10')) {
         throw GoogleAuthException(
           code: 10,
-          title: 'Wymagana konfiguracja SHA-1 w Google Cloud (ApiException: 10)',
-          message: 'Google Play Services odrzuciło autoryzację z błędem DEVELOPER_ERROR (kod 10).\n\n'
-              'Oznacza to, że odcisk cyfrowy SHA-1 certyfikatu aplikacji nie został jeszcze zarejestrowany '
-              'w Google Cloud Console dla pakietu "com.example.medplaner".',
+          title: 'Logowanie przez Google jest chwilowo niedostępne',
+          message: 'Ta wersja aplikacji nie może teraz połączyć się z kontem Google.\n\n'
+              'Twoje dane są bezpieczne — użyj teraz kopii zapisywanej na tym telefonie. '
+              'Jeśli potrzebujesz pomocy, skontaktuj się z osobą, która zainstalowała aplikację.',
           rawError: errorStr,
         );
       }
@@ -260,18 +269,67 @@ class GoogleDriveSyncService {
         sizeBytes: int.tryParse(uploadedFile.size ?? '$dbLength') ?? dbLength,
       );
 
+      await DatabaseService.instance.recordBackupCompleted('Dysk Google');
+
       return SyncResult(
         success: true,
-        message: 'Kopia zapasowa została pomyślnie zapisana na Twoim Dysku Google (${info.formattedSize}).',
+        message: 'Kopia zapasowa została zapisana na Twoim Dysku Google (${info.formattedSize}).',
         backupInfo: info,
       );
     } catch (e) {
       debugPrint('Błąd tworzenia kopii zapasowej w Google Drive: $e');
       return SyncResult(
         success: false,
-        message: 'Wystąpił błąd podczas wysyłania kopii do Dysku Google: $e',
+        message: 'Nie udało się wysłać kopii na Dysk Google. Sprawdź połączenie z internetem i spróbuj ponownie.',
       );
     }
+  }
+
+  /// Pobiera kopię z Dysku Google do pliku tymczasowego, aby pokazać podgląd i porównać daty przed przywróceniem
+  Future<DriveDownloadedBackup?> downloadBackupToTempFile() async {
+    final driveApi = await _getDriveApi();
+    if (driveApi == null) return null;
+
+    final query = "name = '$backupFileName' and trashed = false";
+    final fileList = await driveApi.files.list(
+      q: query,
+      spaces: 'drive',
+      orderBy: 'modifiedTime desc',
+      $fields: 'files(id, name, modifiedTime, size)',
+    );
+
+    if (fileList.files == null || fileList.files!.isEmpty) {
+      return null;
+    }
+
+    final driveBackup = fileList.files!.first;
+    final fileId = driveBackup.id!;
+    final drive.Media downloadedMedia = await driveApi.files.get(
+      fileId,
+      downloadOptions: drive.DownloadOptions.fullMedia,
+    ) as drive.Media;
+
+    final List<int> bytes = [];
+    await for (final chunk in downloadedMedia.stream) {
+      bytes.addAll(chunk);
+    }
+
+    if (!DatabaseService.isValidSqliteBytes(bytes)) {
+      throw Exception('Pobrany plik z Dysku Google nie jest prawidłową kopią aplikacji MedPlaner.');
+    }
+
+    final tempDir = await getTemporaryDirectory();
+    final tempFile = File('${tempDir.path}/medplaner-drive-preview.db');
+    await tempFile.writeAsBytes(bytes, flush: true);
+
+    final info = BackupInfo(
+      id: fileId,
+      name: driveBackup.name ?? backupFileName,
+      modifiedTime: driveBackup.modifiedTime ?? DateTime.now(),
+      sizeBytes: bytes.length,
+    );
+
+    return DriveDownloadedBackup(file: tempFile, info: info);
   }
 
   /// Przywrócenie lokalnej bazy danych z pliku w Google Drive
@@ -374,7 +432,7 @@ class GoogleDriveSyncService {
 
       return SyncResult(
         success: false,
-        message: 'Wystąpił błąd podczas pobierania bazy z Dysku Google: $e',
+        message: 'Nie udało się pobrać kopii z Dysku Google. Sprawdź połączenie z internetem i spróbuj ponownie.',
       );
     }
   }

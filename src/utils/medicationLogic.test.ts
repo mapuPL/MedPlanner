@@ -31,6 +31,7 @@ import {
   estimateStockDaysRemaining,
   buildTherapyPdfReportData,
   formatTherapyReportFilename,
+  getDoseLogDateBounds,
 } from './medicationLogic.ts';
 import type {
   Medication,
@@ -1388,4 +1389,135 @@ test('buildTherapyPdfReportData computes scoped adherence, preserves historical 
   assert.equal(restored.medicationChanges?.[0].changeReason, 'Zwiększenie dawki przez lekarza');
 });
 
+test('Stage 2: archiving hides future doses, preserves history & PDF flag, honors lowStockPercent, and preserves archivedAt in backup', () => {
+  const profiles: FamilyProfile[] = [
+    { id: 'self', name: 'Jan', relation: 'Główny', avatarColor: '#0F766E' },
+  ];
+  const archivedTherapy: Therapy = {
+    id: 'th-arch',
+    name: 'Zakończony antybiotyk',
+    color: '#64748B',
+    icon: 'medical_services',
+    profileId: 'self',
+    isActive: true,
+    archivedAt: '2026-12-01T10:00:00.000Z',
+    createdAt: '2026-11-01T08:00:00.000Z',
+  };
+  const activeTherapy: Therapy = {
+    id: 'th-act',
+    name: 'Stałe',
+    color: '#0F766E',
+    icon: 'heart',
+    profileId: 'self',
+    isActive: true,
+    createdAt: '2026-11-01T08:00:00.000Z',
+  };
+  const archivedMed: Medication = {
+    id: 'med-arch',
+    therapyId: 'th-act',
+    profileId: 'self',
+    name: 'Stary lek',
+    type: 'capsule',
+    doseAmount: '1',
+    times: ['08:00'],
+    scheduleType: 'daily',
+    startDate: '2026-11-01',
+    archivedAt: '2026-12-05T12:00:00.000Z',
+  };
+  const activeMed: Medication = {
+    id: 'med-act',
+    therapyId: 'th-act',
+    profileId: 'self',
+    name: 'Witamina C',
+    type: 'capsule',
+    doseAmount: '1',
+    times: ['09:00'],
+    scheduleType: 'daily',
+    startDate: '2026-11-01',
+    packageSize: 100,
+    stockQuantity: 25,
+    lowStockThreshold: 5,
+  };
+  const storedDoses: DoseItem[] = [
+    {
+      id: 'med-arch_2026-12-04_0800',
+      medicationId: 'med-arch',
+      therapyId: 'th-act',
+      profileId: 'self',
+      medicationName: 'Stary lek',
+      therapyName: 'Stałe',
+      therapyColor: '#0F766E',
+      type: 'capsule',
+      doseAmount: '1',
+      date: '2026-12-04',
+      time: '08:00',
+      status: 'taken',
+      takenAt: '08:05',
+    },
+    {
+      id: 'med-arch_2026-12-06_0800',
+      medicationId: 'med-arch',
+      therapyId: 'th-act',
+      profileId: 'self',
+      medicationName: 'Stary lek',
+      therapyName: 'Stałe',
+      therapyColor: '#0F766E',
+      type: 'capsule',
+      doseAmount: '1',
+      date: '2026-12-06',
+      time: '08:00',
+      status: 'pending',
+    },
+  ];
 
+  // Archived med keeps taken history on Dec 04, hides pending on Dec 06, skips future virtual doses
+  assert.equal(isMedicationActiveOnDate(archivedMed, '2026-12-10', activeTherapy), false);
+  assert.equal(isMedicationActiveOnDate(activeMed, '2026-12-10', archivedTherapy), false);
+  assert.equal(isDoseVisibleForTherapy(storedDoses[0], activeTherapy, archivedMed), true);
+  assert.equal(isDoseVisibleForTherapy(storedDoses[1], activeTherapy, archivedMed), false);
+
+  const dec04 = buildDosesForDate('2026-12-04', [activeTherapy, archivedTherapy], [activeMed, archivedMed], storedDoses, 'self');
+  assert.ok(dec04.some((d) => d.medicationId === 'med-arch' && d.status === 'taken'));
+  const dec10 = buildDosesForDate('2026-12-10', [activeTherapy, archivedTherapy], [activeMed, archivedMed], storedDoses, 'self');
+  assert.equal(dec10.some((d) => d.medicationId === 'med-arch'), false);
+  assert.equal(dec10.some((d) => d.medicationId === 'med-act'), true);
+
+  // PDF flags archived therapies
+  const pdfData = buildTherapyPdfReportData({
+    profiles,
+    therapies: [activeTherapy, archivedTherapy],
+    medications: [activeMed, archivedMed],
+    doses: storedDoses,
+    medicationChanges: [],
+    config: {
+      profileId: 'self',
+      includeAllTherapies: true,
+      selectedTherapyIds: [],
+      startDate: '2026-12-01',
+      endDate: '2026-12-05',
+      detailLevel: 'summary',
+    },
+  });
+  assert.equal(pdfData.therapySummaries.find((t) => t.therapyId === 'th-arch')?.isArchived, true);
+  assert.equal(pdfData.therapySummaries.find((t) => t.therapyId === 'th-act')?.isArchived, false);
+
+  // Configurable low-stock percent threshold
+  assert.equal(evaluateCabinetStatus(activeMed, '2026-12-10', 20).status, 'ok');
+  assert.equal(evaluateCabinetStatus(activeMed, '2026-12-10', 25).status, 'low_stock');
+  assert.equal(evaluateCabinetStatus(activeMed, '2026-12-10', 30).effectiveThreshold, 30);
+
+  // Date bounds helper
+  const bounds = getDoseLogDateBounds(storedDoses);
+  assert.deepEqual(bounds, { earliest: '2026-12-04', latest: '2026-12-06' });
+
+  // Backup round-trip retains archivedAt
+  const serialized = serializeBackupPayload({
+    profiles,
+    therapies: [activeTherapy, archivedTherapy],
+    medications: [activeMed, archivedMed],
+    doses: storedDoses,
+  });
+  const imported = normalizeImportedBackupPayload(JSON.parse(JSON.stringify(serialized)));
+  assert.equal(imported.therapies.find((t) => t.id === 'th-arch')?.archivedAt, '2026-12-01T10:00:00.000Z');
+  assert.equal(imported.medications.find((m) => m.id === 'med-arch')?.archivedAt, '2026-12-05T12:00:00.000Z');
+});

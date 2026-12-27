@@ -111,6 +111,48 @@ class JsonBackupPreview {
   });
 }
 
+class DeletionImpact {
+  final int medicationsCount;
+  final int doseLogsCount;
+  final int changesCount;
+
+  const DeletionImpact({
+    required this.medicationsCount,
+    required this.doseLogsCount,
+    required this.changesCount,
+  });
+}
+
+class LastBackupMeta {
+  final DateTime savedAt;
+  final String locationLabel;
+
+  const LastBackupMeta({
+    required this.savedAt,
+    required this.locationLabel,
+  });
+}
+
+class BackupDbPreview {
+  final int profilesCount;
+  final int therapiesCount;
+  final int medicationsCount;
+  final int doseLogsCount;
+  final int changesCount;
+  final String? latestLogDate;
+  final DateTime? fileModifiedAt;
+
+  const BackupDbPreview({
+    required this.profilesCount,
+    required this.therapiesCount,
+    required this.medicationsCount,
+    required this.doseLogsCount,
+    required this.changesCount,
+    this.latestLogDate,
+    this.fileModifiedAt,
+  });
+}
+
 enum TherapyPdfDetailLevel { summary, full }
 
 class TherapyPdfReportConfig {
@@ -160,6 +202,7 @@ class TherapyPdfTherapySummary {
   final String therapyName;
   final String profileName;
   final bool isActive;
+  final bool isArchived;
   final String therapyColor;
   final List<TherapyPdfMedicationRow> medications;
   final int totalScheduled;
@@ -172,6 +215,7 @@ class TherapyPdfTherapySummary {
     required this.therapyName,
     required this.profileName,
     required this.isActive,
+    this.isArchived = false,
     required this.therapyColor,
     required this.medications,
     required this.totalScheduled,
@@ -278,8 +322,172 @@ class DatabaseService {
   final ValueNotifier<int> dataVersion = ValueNotifier<int>(0);
   final ValueNotifier<String?> selectedProfileNotifier = ValueNotifier<String?>(null);
 
+  static const String settingLastSelectedProfile = 'last_selected_profile';
+  static const String settingOnboardingPermissionsPrompted = 'onboarding_permissions_prompted';
+  static const String settingLastBackupAt = 'last_backup_at';
+  static const String settingLastBackupLocation = 'last_backup_location';
+  static const String settingLowStockAlertPct = 'low_stock_alert_pct';
+  static const String settingCabinetAlertsSent = 'cabinet_alerts_sent';
+  static const String settingSimpleMode = 'simple_mode_enabled';
+  static const String settingThemeMode = 'theme_mode';
+  static const String settingCompactNav4Tabs = 'compact_nav_4_tabs';
+  static const String settingFollowupReminderMinutes = 'followup_reminder_minutes';
+  static const String settingBackupReminderEnabled = 'backup_reminder_enabled';
+  static const String settingBackupReminderLastShownAt = 'backup_reminder_last_shown_at';
+
   void notifyDataChanged() => dataVersion.value++;
-  void setSelectedProfile(String? profileName) => selectedProfileNotifier.value = profileName;
+
+  void setSelectedProfile(String? profileName) {
+    selectedProfileNotifier.value = profileName;
+    setSetting(settingLastSelectedProfile, profileName ?? '');
+  }
+
+  Future<String?> getSetting(String key) async {
+    try {
+      final db = await database;
+      final rows = await db.query(
+        'app_settings',
+        columns: ['value'],
+        where: 'key = ?',
+        whereArgs: [key],
+        limit: 1,
+      );
+      if (rows.isEmpty) return null;
+      return rows.first['value'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> setSetting(String key, String value) async {
+    try {
+      final db = await database;
+      await db.insert(
+        'app_settings',
+        {'key': key, 'value': value},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> loadSavedSelectedProfile() async {
+    try {
+      final saved = await getSetting(settingLastSelectedProfile);
+      if (saved == null || saved.trim().isEmpty) {
+        selectedProfileNotifier.value = null;
+        return;
+      }
+      final profiles = await getProfiles();
+      final exists = profiles.any((p) => p.name == saved);
+      selectedProfileNotifier.value = exists ? saved : null;
+      if (!exists) {
+        await setSetting(settingLastSelectedProfile, '');
+      }
+    } catch (_) {}
+  }
+
+  Future<void> recordBackupCompleted(String locationLabel) async {
+    await setSetting(settingLastBackupAt, DateTime.now().toIso8601String());
+    await setSetting(settingLastBackupLocation, locationLabel);
+    notifyDataChanged();
+  }
+
+  Future<LastBackupMeta?> getLastBackupInfo() async {
+    final rawAt = await getSetting(settingLastBackupAt);
+    if (rawAt == null || rawAt.trim().isEmpty) return null;
+    final parsed = DateTime.tryParse(rawAt.trim());
+    if (parsed == null) return null;
+    final loc = (await getSetting(settingLastBackupLocation))?.trim();
+    return LastBackupMeta(
+      savedAt: parsed,
+      locationLabel: (loc != null && loc.isNotEmpty) ? loc : 'Telefon',
+    );
+  }
+
+  Future<bool> isBackupOverdue({int maxDays = 30}) async {
+    final last = await getLastBackupInfo();
+    if (last != null) {
+      return DateTime.now().difference(last.savedAt).inDays >= maxDays;
+    }
+    final meds = await getAllMedications(includeArchived: true);
+    if (meds.isEmpty) return false;
+    return true;
+  }
+
+  Future<bool> shouldShowBackupReminder({int maxDays = 30, int cooldownDays = 7}) async {
+    final enabledRaw = await getSetting(settingBackupReminderEnabled);
+    if (enabledRaw == 'false') return false;
+    final overdue = await isBackupOverdue(maxDays: maxDays);
+    if (!overdue) return false;
+    final lastShownRaw = await getSetting(settingBackupReminderLastShownAt);
+    if (lastShownRaw != null && lastShownRaw.trim().isNotEmpty) {
+      final lastShown = DateTime.tryParse(lastShownRaw.trim());
+      if (lastShown != null && DateTime.now().difference(lastShown).inDays < cooldownDays) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  Future<void> markBackupReminderShown() async {
+    await setSetting(settingBackupReminderLastShownAt, DateTime.now().toIso8601String());
+  }
+
+  Future<int> getFollowupReminderMinutes() async {
+    final raw = await getSetting(settingFollowupReminderMinutes);
+    final parsed = int.tryParse((raw ?? '').trim()) ?? 0;
+    if (parsed == 30) return 30;
+    if (parsed == 60) return 60;
+    return 0;
+  }
+
+  Future<int> getLowStockAlertPercent() async {
+    final raw = await getSetting(settingLowStockAlertPct);
+    final parsed = int.tryParse((raw ?? '').trim());
+    if (parsed == null) return 15;
+    return parsed.clamp(5, 50);
+  }
+
+  Future<void> setLowStockAlertPercent(int percent) async {
+    final clamped = percent.clamp(5, 50);
+    await setSetting(settingLowStockAlertPct, clamped.toString());
+    notifyDataChanged();
+  }
+
+  Future<bool> shouldSendCabinetAlert(String alertKey) async {
+    final raw = await getSetting(settingCabinetAlertsSent);
+    if (raw == null || raw.trim().isEmpty) return true;
+    try {
+      final list = List<String>.from(jsonDecode(raw) as List);
+      return !list.contains(alertKey);
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> markCabinetAlertSent(String alertKey) async {
+    final raw = await getSetting(settingCabinetAlertsSent);
+    final set = <String>{};
+    if (raw != null && raw.trim().isNotEmpty) {
+      try {
+        set.addAll(List<String>.from(jsonDecode(raw) as List));
+      } catch (_) {}
+    }
+    set.add(alertKey);
+    final trimmed = set.length > 200 ? set.toList().sublist(set.length - 200) : set.toList();
+    await setSetting(settingCabinetAlertsSent, jsonEncode(trimmed));
+  }
+
+  Future<bool> isMedicationLowStockWithThreshold(Medication med) async {
+    if (med.stockQuantity == null) return false;
+    final pct = await getLowStockAlertPercent();
+    final pkg = med.packageSize;
+    if (pkg != null && pkg > 0) {
+      final threshold = (pkg * (pct / 100.0)).clamp(1.0, pkg);
+      return med.stockQuantity! <= threshold;
+    }
+    return med.stockQuantity! <= med.lowStockThreshold;
+  }
 
   static String formatLocalDate(DateTime date) {
     final y = date.year.toString().padLeft(4, '0');
@@ -498,6 +706,138 @@ class DatabaseService {
     return true;
   }
 
+  /// Sprawdza czy istnieje automatyczna kopia sprzed ostatniego przywracania (.bak)
+  Future<bool> hasUndoRestoreBackup() async {
+    try {
+      final dbPath = await getDatabaseFilePath();
+      final bak = File('$dbPath.bak');
+      return await bak.exists() && (await bak.length()) >= 16;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<DateTime?> getUndoRestoreModifiedAt() async {
+    try {
+      final dbPath = await getDatabaseFilePath();
+      final bak = File('$dbPath.bak');
+      if (!await bak.exists()) return null;
+      return (await bak.stat()).modified;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Przywraca stan bazy sprzed ostatniego przywrócenia kopii (plik .bak)
+  Future<bool> undoLastRestore() async {
+    final dbPath = await getDatabaseFilePath();
+    final bakFile = File('$dbPath.bak');
+    if (!await bakFile.exists()) return false;
+    final bytes = await bakFile.readAsBytes();
+    if (!isValidSqliteBytes(bytes)) return false;
+
+    final dbFile = File(dbPath);
+    await closeDatabase();
+    for (final suffix in ['-wal', '-shm', '-journal']) {
+      final aux = File('$dbPath$suffix');
+      if (await aux.exists()) {
+        try {
+          await aux.delete();
+        } catch (_) {}
+      }
+    }
+    await dbFile.writeAsBytes(bytes, flush: true);
+    try {
+      await bakFile.delete();
+    } catch (_) {}
+    await reloadDatabase();
+    selectedProfileNotifier.value = null;
+    await NotificationService.instance.rescheduleAllUpcomingDoses();
+    notifyDataChanged();
+    return true;
+  }
+
+  /// Otwiera wskazany plik kopii SQLite w trybie tylko do odczytu i liczy rekordy do porównania przed przywróceniem
+  Future<BackupDbPreview> inspectSqliteBackupFile(String filePath) async {
+    final file = File(filePath);
+    if (!await file.exists()) {
+      throw Exception('Plik kopii zapasowej nie istnieje.');
+    }
+    final stat = await file.stat();
+    final raf = await file.open();
+    final header = await raf.read(16);
+    await raf.close();
+    if (!isValidSqliteBytes(header)) {
+      throw Exception('Wybrany plik nie jest prawidłową kopią bazy danych MedPlaner.');
+    }
+
+    Database? inspectDb;
+    try {
+      inspectDb = await openDatabase(filePath, readOnly: true);
+
+      Future<int> countTable(String table) async {
+        try {
+          final res = await inspectDb!.rawQuery('SELECT COUNT(*) AS cnt FROM $table');
+          return Sqflite.firstIntValue(res) ?? 0;
+        } catch (_) {
+          return 0;
+        }
+      }
+
+      String? latestLogDate;
+      try {
+        final maxRes = await inspectDb.rawQuery('SELECT MAX(scheduled_date) AS max_date FROM dose_logs');
+        if (maxRes.isNotEmpty) {
+          final raw = maxRes.first['max_date']?.toString();
+          if (raw != null && raw.trim().isNotEmpty) latestLogDate = raw.trim();
+        }
+      } catch (_) {}
+
+      return BackupDbPreview(
+        profilesCount: await countTable('profiles'),
+        therapiesCount: await countTable('therapies'),
+        medicationsCount: await countTable('medications'),
+        doseLogsCount: await countTable('dose_logs'),
+        changesCount: await countTable('medication_changes'),
+        latestLogDate: latestLogDate,
+        fileModifiedAt: stat.modified,
+      );
+    } finally {
+      if (inspectDb != null && inspectDb.isOpen) {
+        await inspectDb.close();
+      }
+    }
+  }
+
+  /// Zwraca statystyki bieżącej bazy do porównania z kopią przed przywróceniem
+  Future<BackupDbPreview> inspectCurrentDatabase() async {
+    final db = await database;
+    Future<int> countTable(String table) async {
+      try {
+        final res = await db.rawQuery('SELECT COUNT(*) AS cnt FROM $table');
+        return Sqflite.firstIntValue(res) ?? 0;
+      } catch (_) {
+        return 0;
+      }
+    }
+    String? latestLogDate;
+    try {
+      final maxRes = await db.rawQuery('SELECT MAX(scheduled_date) AS max_date FROM dose_logs');
+      if (maxRes.isNotEmpty) {
+        final raw = maxRes.first['max_date']?.toString();
+        if (raw != null && raw.trim().isNotEmpty) latestLogDate = raw.trim();
+      }
+    } catch (_) {}
+    return BackupDbPreview(
+      profilesCount: await countTable('profiles'),
+      therapiesCount: await countTable('therapies'),
+      medicationsCount: await countTable('medications'),
+      doseLogsCount: await countTable('dose_logs'),
+      changesCount: await countTable('medication_changes'),
+      latestLogDate: latestLogDate,
+    );
+  }
+
   Future<Database> _initDatabase() async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, databaseFileName);
@@ -512,8 +852,15 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 5,
+      version: 7,
       onCreate: (db, version) async {
+        await db.execute('''
+          CREATE TABLE app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT
+          )
+        ''');
+
         await db.execute('''
           CREATE TABLE profiles (
             id TEXT PRIMARY KEY,
@@ -535,7 +882,8 @@ class DatabaseService {
             start_date TEXT,
             end_date TEXT,
             is_active INTEGER NOT NULL,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            archived_at TEXT
           )
         ''');
 
@@ -556,6 +904,7 @@ class DatabaseService {
             package_size REAL,
             low_stock_threshold REAL DEFAULT 5,
             expiry_date TEXT,
+            archived_at TEXT,
             FOREIGN KEY (therapy_id) REFERENCES therapies (id) ON DELETE CASCADE
           )
         ''');
@@ -621,10 +970,12 @@ class DatabaseService {
     }
 
     await addColumnIfMissing('therapies', 'profile_name', "TEXT DEFAULT 'Mój profil'");
+    await addColumnIfMissing('therapies', 'archived_at', 'TEXT');
     await addColumnIfMissing('medications', 'stock_quantity', 'REAL');
     await addColumnIfMissing('medications', 'package_size', 'REAL');
     await addColumnIfMissing('medications', 'low_stock_threshold', 'REAL DEFAULT 5');
     await addColumnIfMissing('medications', 'expiry_date', 'TEXT');
+    await addColumnIfMissing('medications', 'archived_at', 'TEXT');
     await addColumnIfMissing('dose_logs', 'dose_snapshot', 'TEXT');
     await addColumnIfMissing('dose_logs', 'type_snapshot', 'TEXT');
     await addColumnIfMissing('dose_logs', 'medication_name_snapshot', 'TEXT');
@@ -643,6 +994,12 @@ class DatabaseService {
         new_times_json TEXT,
         change_type TEXT NOT NULL,
         change_reason TEXT
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT
       )
     ''');
     await db.execute(
@@ -921,6 +1278,187 @@ class DatabaseService {
     notifyDataChanged();
   }
 
+  Future<DeletionImpact> getDeletionImpactForTherapy(String id) async {
+    final db = await database;
+    final medsRes = await db.rawQuery(
+      'SELECT COUNT(*) AS cnt FROM medications WHERE therapy_id = ?',
+      [id],
+    );
+    final logsRes = await db.rawQuery(
+      'SELECT COUNT(*) AS cnt FROM dose_logs WHERE therapy_id = ?',
+      [id],
+    );
+    final changesRes = await db.rawQuery(
+      'SELECT COUNT(*) AS cnt FROM medication_changes WHERE therapy_id = ?',
+      [id],
+    );
+    return DeletionImpact(
+      medicationsCount: Sqflite.firstIntValue(medsRes) ?? 0,
+      doseLogsCount: Sqflite.firstIntValue(logsRes) ?? 0,
+      changesCount: Sqflite.firstIntValue(changesRes) ?? 0,
+    );
+  }
+
+  Future<DeletionImpact> getDeletionImpactForMedication(String id) async {
+    final db = await database;
+    final logsRes = await db.rawQuery(
+      'SELECT COUNT(*) AS cnt FROM dose_logs WHERE medication_id = ?',
+      [id],
+    );
+    return DeletionImpact(
+      medicationsCount: 1,
+      doseLogsCount: Sqflite.firstIntValue(logsRes) ?? 0,
+      changesCount: 0,
+    );
+  }
+
+  Future<Therapy> getOrCreateDefaultTherapy() async {
+    final existing = await getTherapies();
+    if (existing.isNotEmpty) {
+      final activeProfile = selectedProfileNotifier.value;
+      if (activeProfile != null) {
+        final match = existing.cast<Therapy?>().firstWhere(
+              (t) => t?.profileName == activeProfile && t!.isActive,
+              orElse: () => null,
+            );
+        if (match != null) return match;
+      }
+      final firstActive = existing.cast<Therapy?>().firstWhere(
+            (t) => t!.isActive,
+            orElse: () => null,
+          );
+      return firstActive ?? existing.first;
+    }
+
+    final profiles = await getProfiles();
+    final activeProfile = selectedProfileNotifier.value;
+    final profileName = (activeProfile != null && profiles.any((p) => p.name == activeProfile))
+        ? activeProfile
+        : (profiles.isNotEmpty ? profiles.first.name : 'Mój profil');
+
+    final defaultTherapy = Therapy(
+      id: const Uuid().v4(),
+      name: 'Moje leki',
+      description: 'Domyślna lista leków utworzona automatycznie',
+      colorHex: '#0F766E',
+      iconName: 'medical_services',
+      profileName: profileName,
+      isActive: true,
+      createdAt: DateTime.now(),
+    );
+    await insertTherapy(defaultTherapy);
+    return defaultTherapy;
+  }
+
+  Future<int> getMedicationsCount({bool includeArchived = false}) async {
+    final db = await database;
+    final sql = includeArchived
+        ? 'SELECT COUNT(*) AS cnt FROM medications'
+        : 'SELECT COUNT(*) AS cnt FROM medications WHERE archived_at IS NULL';
+    final res = await db.rawQuery(sql);
+    return Sqflite.firstIntValue(res) ?? 0;
+  }
+
+  /// Archiwizuje terapię (miękkie usunięcie): ukrywa z harmonogramu i apteczki, zachowując całą historię dla lekarza
+  Future<void> archiveTherapy(String id) async {
+    final db = await database;
+    final todayStr = formatLocalDate(DateTime.now());
+    final nowIso = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.update(
+        'therapies',
+        {'archived_at': nowIso, 'is_active': 0},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await txn.delete(
+        'dose_logs',
+        where: "therapy_id = ? AND scheduled_date >= ? AND status IN ('pending', 'snoozed')",
+        whereArgs: [id, todayStr],
+      );
+      final thRows = await txn.query('therapies', where: 'id = ?', whereArgs: [id], limit: 1);
+      if (thRows.isNotEmpty) {
+        final th = Therapy.fromMap(thRows.first);
+        final change = MedicationChange(
+          id: const Uuid().v4(),
+          medicationId: '',
+          therapyId: th.id,
+          profileName: th.profileName,
+          medicationName: th.name,
+          changedAt: DateTime.now(),
+          previousDose: 'Terapia aktywna',
+          newDose: 'Przeniesiono do archiwum',
+          changeType: 'status_change',
+          changeReason: 'Archiwizacja terapii',
+        );
+        await txn.insert('medication_changes', change.toMap());
+      }
+    });
+    await NotificationService.instance.rescheduleAllUpcomingDoses();
+    notifyDataChanged();
+  }
+
+  /// Przywraca zarchiwizowaną terapię do aktywnego widoku
+  Future<void> restoreTherapy(String id) async {
+    final db = await database;
+    await db.update(
+      'therapies',
+      {'archived_at': null, 'is_active': 1},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    await NotificationService.instance.rescheduleAllUpcomingDoses();
+    notifyDataChanged();
+  }
+
+  /// Archiwizuje lek (miękkie usunięcie): ukrywa z harmonogramu i apteczki, zachowując historię dawek
+  Future<void> archiveMedication(String id) async {
+    final db = await database;
+    final todayStr = formatLocalDate(DateTime.now());
+    final nowIso = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.update(
+        'medications',
+        {'archived_at': nowIso},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await txn.delete(
+        'dose_logs',
+        where: "medication_id = ? AND scheduled_date >= ? AND status IN ('pending', 'snoozed')",
+        whereArgs: [id, todayStr],
+      );
+    });
+    await NotificationService.instance.rescheduleAllUpcomingDoses();
+    notifyDataChanged();
+  }
+
+  /// Przywraca zarchiwizowany lek (i w razie potrzeby jego terapię)
+  Future<void> restoreMedication(String id) async {
+    final db = await database;
+    final rows = await db.query('medications', where: 'id = ?', whereArgs: [id], limit: 1);
+    if (rows.isEmpty) return;
+    final therapyId = rows.first['therapy_id'] as String?;
+    await db.transaction((txn) async {
+      await txn.update(
+        'medications',
+        {'archived_at': null},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (therapyId != null) {
+        await txn.update(
+          'therapies',
+          {'archived_at': null, 'is_active': 1},
+          where: 'id = ? AND archived_at IS NOT NULL',
+          whereArgs: [therapyId],
+        );
+      }
+    });
+    await NotificationService.instance.rescheduleAllUpcomingDoses();
+    notifyDataChanged();
+  }
+
   Future<void> deleteTherapy(String id) async {
     final db = await database;
     await db.delete('therapies', where: 'id = ?', whereArgs: [id]);
@@ -931,10 +1469,26 @@ class DatabaseService {
     notifyDataChanged();
   }
 
-  Future<List<Therapy>> getTherapies({bool activeOnly = false}) async {
+  Future<List<Therapy>> getTherapies({
+    bool activeOnly = false,
+    bool includeArchived = false,
+  }) async {
     final db = await database;
-    final where = activeOnly ? 'is_active = 1' : null;
+    final clauses = <String>[];
+    if (!includeArchived) clauses.add('archived_at IS NULL');
+    if (activeOnly) clauses.add('is_active = 1');
+    final where = clauses.isNotEmpty ? clauses.join(' AND ') : null;
     final maps = await db.query('therapies', where: where, orderBy: 'created_at DESC');
+    return maps.map((m) => Therapy.fromMap(m)).toList();
+  }
+
+  Future<List<Therapy>> getArchivedTherapies() async {
+    final db = await database;
+    final maps = await db.query(
+      'therapies',
+      where: 'archived_at IS NOT NULL',
+      orderBy: 'archived_at DESC',
+    );
     return maps.map((m) => Therapy.fromMap(m)).toList();
   }
 
@@ -1065,10 +1619,17 @@ class DatabaseService {
     notifyDataChanged();
   }
 
-  Future<void> updateMedicationStock(String medicationId, double newStock, {DateTime? expiryDate}) async {
+  Future<void> updateMedicationStock(
+    String medicationId,
+    double newStock, {
+    DateTime? expiryDate,
+    bool clearExpiryDate = false,
+  }) async {
     final db = await database;
     final data = <String, dynamic>{'stock_quantity': newStock};
-    if (expiryDate != null) {
+    if (clearExpiryDate) {
+      data['expiry_date'] = null;
+    } else if (expiryDate != null) {
       data['expiry_date'] = formatLocalDate(expiryDate);
     }
     await db.update('medications', data, where: 'id = ?', whereArgs: [medicationId]);
@@ -1083,15 +1644,34 @@ class DatabaseService {
     notifyDataChanged();
   }
 
-  Future<List<Medication>> getMedicationsForTherapy(String therapyId) async {
+  Future<List<Medication>> getMedicationsForTherapy(
+    String therapyId, {
+    bool includeArchived = false,
+  }) async {
     final db = await database;
-    final maps = await db.query('medications', where: 'therapy_id = ?', whereArgs: [therapyId]);
+    final where = includeArchived
+        ? 'therapy_id = ?'
+        : 'therapy_id = ? AND archived_at IS NULL';
+    final maps = await db.query('medications', where: where, whereArgs: [therapyId]);
     return maps.map((m) => Medication.fromMap(m)).toList();
   }
 
-  Future<List<Medication>> getAllMedications() async {
+  Future<List<Medication>> getAllMedications({bool includeArchived = false}) async {
     final db = await database;
-    final maps = await db.query('medications');
+    final maps = await db.query(
+      'medications',
+      where: includeArchived ? null : 'archived_at IS NULL',
+    );
+    return maps.map((m) => Medication.fromMap(m)).toList();
+  }
+
+  Future<List<Medication>> getArchivedMedications() async {
+    final db = await database;
+    final maps = await db.query(
+      'medications',
+      where: 'archived_at IS NOT NULL',
+      orderBy: 'archived_at DESC',
+    );
     return maps.map((m) => Medication.fromMap(m)).toList();
   }
 
@@ -1114,7 +1694,7 @@ class DatabaseService {
       JOIN medications m ON dl.medication_id = m.id
       JOIN therapies t ON dl.therapy_id = t.id
       WHERE dl.scheduled_date = ?
-        AND (t.is_active = 1 OR dl.status IN ('taken', 'skipped'))
+        AND ((t.is_active = 1 AND t.archived_at IS NULL AND m.archived_at IS NULL) OR dl.status IN ('taken', 'skipped'))
       ORDER BY 
         CASE 
           WHEN dl.status = 'snoozed' AND dl.snoozed_until IS NOT NULL THEN dl.snoozed_until 
@@ -1123,6 +1703,19 @@ class DatabaseService {
     ''', [dateStr]);
 
     return result.map((m) => DoseLog.fromMap(m)).toList();
+  }
+
+  Future<List<DoseLog>> getUnconfirmedYesterdayDoses({String? profileName}) async {
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 1));
+    final doses = await getDosesForDate(yesterday);
+    return doses.where((d) {
+      if (d.status != DoseStatus.pending && d.status != DoseStatus.snoozed) return false;
+      if (profileName != null && profileName.isNotEmpty && d.profileName != profileName) {
+        return false;
+      }
+      return true;
+    }).toList();
   }
 
   Future<void> _ensureDosesGeneratedForDate(DateTime date) async {
@@ -1147,6 +1740,7 @@ class DatabaseService {
     bool hasInserts = false;
 
     for (final med in allMeds) {
+      if (med.isArchived) continue;
       if (!activeTherapyIds.contains(med.therapyId)) continue;
       if (dateStr.compareTo(formatLocalDate(med.startDate)) < 0) continue;
       if (med.endDate != null && dateStr.compareTo(formatLocalDate(med.endDate!)) > 0) continue;
@@ -1338,7 +1932,7 @@ class DatabaseService {
     final snoozedTimeString = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
 
     final infoRows = await db.rawQuery('''
-      SELECT m.name AS medication_name, m.dose_amount, m.type AS medication_type, m.instructions, t.name AS therapy_name
+      SELECT m.name AS medication_name, m.dose_amount, m.type AS medication_type, m.instructions, t.name AS therapy_name, t.profile_name AS profile_name
       FROM dose_logs dl
       JOIN medications m ON dl.medication_id = m.id
       JOIN therapies t ON dl.therapy_id = t.id
@@ -1347,7 +1941,7 @@ class DatabaseService {
     ''', [doseId]);
 
     String title = '⏰ Odroczone przypomnienie o leku';
-    String body = 'Czas zażyć dawkę!';
+    String body = 'Czas przyjąć dawkę!';
     if (infoRows.isNotEmpty) {
       final medName = (infoRows.first['medication_name'] as String?) ?? 'Lek';
       final rawDoseAmount = ((infoRows.first['dose_amount'] as String?) ?? '1').trim();
@@ -1356,11 +1950,13 @@ class DatabaseService {
           ? rawDoseAmount
           : '$rawDoseAmount ${medType.shortUnit}';
       final therapyName = (infoRows.first['therapy_name'] as String?) ?? 'Terapia';
+      final profileName = (infoRows.first['profile_name'] as String?)?.trim() ?? '';
       final instructions = (infoRows.first['instructions'] as String?)?.trim() ?? '';
-      title = '⏰ Odroczony lek: $medName';
-      body = instructions.isNotEmpty
-          ? 'Dawka: $formattedDose ($therapyName) · $instructions'
-          : 'Dawka: $formattedDose ($therapyName)';
+      title = profileName.isNotEmpty
+          ? '⏰ Odroczony lek — $profileName'
+          : '⏰ Odroczony lek: $medName';
+      final baseBody = '$medName · $formattedDose ($therapyName)';
+      body = instructions.isNotEmpty ? '$baseBody · $instructions' : baseBody;
     }
 
     await db.rawUpdate('''
@@ -1392,9 +1988,9 @@ class DatabaseService {
     final endStr = '$year-$monthStr-${daysInMonth.toString().padLeft(2, '0')}';
     final todayStr = formatLocalDate(DateTime.now());
 
-    final therapies = await getTherapies();
+    final therapies = await getTherapies(includeArchived: true);
     final therapyMap = {for (final t in therapies) t.id: t};
-    final allMeds = await getAllMedications();
+    final allMeds = await getAllMedications(includeArchived: true);
 
     final logRows = await db.query(
       'dose_logs',
@@ -1418,7 +2014,7 @@ class DatabaseService {
       if (profileName != null && (therapy.profileName ?? 'Mój profil') != profileName) {
         continue;
       }
-      if (!therapy.isActive &&
+      if ((!therapy.isActive || therapy.isArchived) &&
           status != DoseStatus.taken.name &&
           status != DoseStatus.skipped.name) {
         continue;
@@ -1443,8 +2039,9 @@ class DatabaseService {
       int skipped = dayStatuses.where((s) => s == DoseStatus.skipped.name).length;
 
       for (final med in allMeds) {
+        if (med.isArchived) continue;
         final therapy = therapyMap[med.therapyId];
-        if (therapy == null || !therapy.isActive) continue;
+        if (therapy == null || !therapy.isActive || therapy.isArchived) continue;
         if (profileName != null && (therapy.profileName ?? 'Mój profil') != profileName) {
           continue;
         }
@@ -1500,9 +2097,9 @@ class DatabaseService {
     final startStr = formatLocalDate(startDateObj);
     final endStr = formatLocalDate(todayDate);
 
-    final therapies = await getTherapies();
+    final therapies = await getTherapies(includeArchived: true);
     final therapyMap = {for (final t in therapies) t.id: t};
-    final allMeds = await getAllMedications();
+    final allMeds = await getAllMedications(includeArchived: true);
 
     final scopedMeds = allMeds.where((med) {
       if (profileName == null) return true;
@@ -1533,7 +2130,7 @@ class DatabaseService {
 
       final therapy = tId != null ? therapyMap[tId] : null;
       if (therapy != null &&
-          !therapy.isActive &&
+          (!therapy.isActive || therapy.isArchived) &&
           status != DoseStatus.taken.name &&
           status != DoseStatus.skipped.name) {
         continue;
@@ -1564,8 +2161,8 @@ class DatabaseService {
         }
       }
 
-      // 2. Dodaj wirtualne zaplanowane dawki z harmonogramu (jeśli terapia aktywna)
-      if (therapy == null || therapy.isActive) {
+      // 2. Dodaj wirtualne zaplanowane dawki z harmonogramu (jeśli terapia i lek są aktywne)
+      if (!med.isArchived && (therapy == null || (therapy.isActive && !therapy.isArchived))) {
         for (int offset = 0; offset < days; offset++) {
           final dObj = startDateObj.add(Duration(days: offset));
           final dStr = formatLocalDate(dObj);
@@ -1680,7 +2277,7 @@ class DatabaseService {
     final startStr = formatLocalDate(startObj);
     final endStr = formatLocalDate(endObj);
 
-    final allTherapies = await getTherapies();
+    final allTherapies = await getTherapies(includeArchived: true);
     final profileTherapies = config.profileName == null
         ? allTherapies
         : allTherapies.where((t) => t.profileName == config.profileName).toList();
@@ -1692,7 +2289,7 @@ class DatabaseService {
     final scopedTherapies = profileTherapies.where((t) => selectedSet.contains(t.id)).toList();
     final therapyMap = {for (final t in scopedTherapies) t.id: t};
 
-    final allMeds = await getAllMedications();
+    final allMeds = await getAllMedications(includeArchived: true);
     final scopedMeds = allMeds.where((m) => selectedSet.contains(m.therapyId)).toList();
     final medMap = {for (final m in scopedMeds) m.id: m};
     final scopedMedIds = medMap.keys.toSet();
@@ -1710,7 +2307,9 @@ class DatabaseService {
       final log = DoseLog.fromMap(row);
       if (!selectedSet.contains(log.therapyId) && !scopedMedIds.contains(log.medicationId)) continue;
       final th = therapyMap[log.therapyId];
-      if (th != null && !th.isActive && log.status != DoseStatus.taken && log.status != DoseStatus.skipped) {
+      final med = medMap[log.medicationId];
+      final inactiveOrArchived = (th != null && (!th.isActive || th.isArchived)) || (med != null && med.isArchived);
+      if (inactiveOrArchived && log.status != DoseStatus.taken && log.status != DoseStatus.skipped) {
         continue;
       }
       logsByDateAndId.putIfAbsent(log.scheduledDate, () => {})[log.id] = log;
@@ -1771,8 +2370,9 @@ class DatabaseService {
       }
 
       for (final med in scopedMeds) {
+        if (med.isArchived) continue;
         final th = therapyMap[med.therapyId];
-        if (th == null || !th.isActive) continue;
+        if (th == null || !th.isActive || th.isArchived) continue;
         if (dStr.compareTo(formatLocalDate(med.startDate)) < 0) continue;
         if (med.endDate != null && dStr.compareTo(formatLocalDate(med.endDate!)) > 0) continue;
 
@@ -1842,6 +2442,7 @@ class DatabaseService {
         therapyName: th.name,
         profileName: th.profileName,
         isActive: th.isActive,
+        isArchived: th.isArchived,
         therapyColor: th.colorHex,
         medications: medRows,
         totalScheduled: thScheduled,
@@ -1948,8 +2549,8 @@ class DatabaseService {
   Future<String> exportBackupJsonString() async {
     final db = await database;
     final profiles = await getProfiles();
-    final therapies = await getTherapies();
-    final meds = await getAllMedications();
+    final therapies = await getTherapies(includeArchived: true);
+    final meds = await getAllMedications(includeArchived: true);
     final logRows = await db.query('dose_logs');
     final changeRows = await db.query('medication_changes', orderBy: 'changed_at ASC');
 
@@ -1990,6 +2591,7 @@ class DatabaseService {
               'endDate': t.endDate != null ? formatLocalDate(t.endDate!) : null,
               'isActive': t.isActive,
               'createdAt': t.createdAt.toIso8601String(),
+              if (t.archivedAt != null) 'archivedAt': t.archivedAt!.toIso8601String(),
             })
         .toList();
 
@@ -2013,6 +2615,7 @@ class DatabaseService {
         'packageSize': m.packageSize,
         'lowStockThreshold': m.lowStockThreshold,
         'expiryDate': m.expiryDate != null ? formatLocalDate(m.expiryDate!) : null,
+        if (m.archivedAt != null) 'archivedAt': m.archivedAt!.toIso8601String(),
       };
     }).toList();
 
@@ -2292,6 +2895,7 @@ class DatabaseService {
           endDate: _parseOptionalDate(map['endDate'] ?? map['end_date']),
           isActive: isActive,
           createdAt: _parseOptionalDate(map['createdAt'] ?? map['created_at']) ?? DateTime.now(),
+          archivedAt: _parseOptionalDate(map['archivedAt'] ?? map['archived_at']),
         );
 
         await txn.insert('therapies', therapy.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
@@ -2353,6 +2957,7 @@ class DatabaseService {
           packageSize: ((map['packageSize'] ?? map['package_size']) as num?)?.toDouble(),
           lowStockThreshold: ((map['lowStockThreshold'] ?? map['low_stock_threshold']) as num?)?.toDouble() ?? 5.0,
           expiryDate: _parseOptionalDate(map['expiryDate'] ?? map['expiry_date']),
+          archivedAt: _parseOptionalDate(map['archivedAt'] ?? map['archived_at']),
         );
 
         await txn.insert('medications', med.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);

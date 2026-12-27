@@ -41,7 +41,11 @@ import {
 } from './utils/medicationLogic';
 import { PhoneSimulator, SimulatorTab } from './components/PhoneSimulator';
 import { ProjectIdxStudio } from './components/ProjectIdxStudio';
-import { MedPlanerBackupPayload } from './components/BackupSyncView';
+import { MedPlanerBackupPayload, LastBackupMeta } from './components/BackupSyncView';
+import {
+  DEFAULT_STAGE3_PREFERENCES,
+  Stage3Preferences,
+} from './components/MoreSettingsView';
 import { TherapyPdfReportModal } from './components/TherapyPdfReportModal';
 import {
   ProfileManagerModal,
@@ -235,8 +239,33 @@ function generateSampleDoses(therapies: Therapy[], medications: Medication[]): D
 export default function App() {
   const [viewMode, setViewMode] = useState<'simulator' | 'code'>('simulator');
   const [simulatorTab, setSimulatorTab] = useState<SimulatorTab>('today');
-  const [activeProfileId, setActiveProfileId] = useState<string>('all');
+  const [activeProfileId, setActiveProfileId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('medplaner_selected_profile') || 'all';
+    } catch {
+      return 'all';
+    }
+  });
   const [sidebarShowAllProfiles, setSidebarShowAllProfiles] = useState(false);
+
+  // Global 6-second feedback / Undo toast
+  const [toast, setToast] = useState<{
+    id: number;
+    message: string;
+    undoAction?: () => void;
+  } | null>(null);
+
+  const showToast = (message: string, undoAction?: () => void) => {
+    setToast({ id: Date.now(), message, undoAction });
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => {
+      setToast((curr) => (curr?.id === toast.id ? null : curr));
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   useEffect(() => {
     setSidebarShowAllProfiles(false);
@@ -300,6 +329,66 @@ export default function App() {
     }
   });
 
+  const [lowStockPercent, setLowStockPercent] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem('medplaner_low_stock_pct'));
+      return Number.isFinite(raw) && raw >= 5 && raw <= 50 ? raw : 20;
+    } catch {
+      return 20;
+    }
+  });
+
+  const [lastBackupMeta, setLastBackupMeta] = useState<LastBackupMeta | null>(() => {
+    try {
+      const saved = localStorage.getItem('medplaner_last_backup_meta');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [lastBackupAtIso, setLastBackupAtIso] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('medplaner_last_backup_at');
+    } catch {
+      return null;
+    }
+  });
+
+  const [backupReminderShownAtIso, setBackupReminderShownAtIso] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('medplaner_backup_reminder_shown_at');
+    } catch {
+      return null;
+    }
+  });
+
+  const [stage3Prefs, setStage3Prefs] = useState<Stage3Preferences>(() => {
+    try {
+      const saved = localStorage.getItem('medplaner_stage3_prefs');
+      if (!saved) return DEFAULT_STAGE3_PREFERENCES;
+      return { ...DEFAULT_STAGE3_PREFERENCES, ...JSON.parse(saved) };
+    } catch {
+      return DEFAULT_STAGE3_PREFERENCES;
+    }
+  });
+
+  const [preRestoreSnapshot, setPreRestoreSnapshot] = useState<{
+    savedAtLabel: string;
+    profiles: FamilyProfile[];
+    therapies: Therapy[];
+    medications: Medication[];
+    doses: DoseItem[];
+    medicationChanges: MedicationChangeRecord[];
+  } | null>(() => {
+    try {
+      const saved = localStorage.getItem('medplaner_pre_restore_snapshot');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
   useEffect(() => {
     localStorage.setItem('medplaner_profiles', JSON.stringify(profiles));
   }, [profiles]);
@@ -319,6 +408,70 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('medplaner_med_changes', JSON.stringify(medicationChanges));
   }, [medicationChanges]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('medplaner_selected_profile', activeProfileId);
+    } catch {}
+  }, [activeProfileId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('medplaner_low_stock_pct', String(lowStockPercent));
+    } catch {}
+  }, [lowStockPercent]);
+
+  useEffect(() => {
+    try {
+      if (lastBackupMeta) {
+        localStorage.setItem('medplaner_last_backup_meta', JSON.stringify(lastBackupMeta));
+      } else {
+        localStorage.removeItem('medplaner_last_backup_meta');
+      }
+    } catch {}
+  }, [lastBackupMeta]);
+
+  useEffect(() => {
+    try {
+      if (lastBackupAtIso) {
+        localStorage.setItem('medplaner_last_backup_at', lastBackupAtIso);
+      } else {
+        localStorage.removeItem('medplaner_last_backup_at');
+      }
+    } catch {}
+  }, [lastBackupAtIso]);
+
+  useEffect(() => {
+    try {
+      if (backupReminderShownAtIso) {
+        localStorage.setItem('medplaner_backup_reminder_shown_at', backupReminderShownAtIso);
+      } else {
+        localStorage.removeItem('medplaner_backup_reminder_shown_at');
+      }
+    } catch {}
+  }, [backupReminderShownAtIso]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('medplaner_stage3_prefs', JSON.stringify(stage3Prefs));
+    } catch {}
+  }, [stage3Prefs]);
+
+  useEffect(() => {
+    try {
+      if (preRestoreSnapshot) {
+        localStorage.setItem('medplaner_pre_restore_snapshot', JSON.stringify(preRestoreSnapshot));
+      } else {
+        localStorage.removeItem('medplaner_pre_restore_snapshot');
+      }
+    } catch {}
+  }, [preRestoreSnapshot]);
+
+  useEffect(() => {
+    if (activeProfileId !== 'all' && !profiles.some((p) => p.id === activeProfileId)) {
+      setActiveProfileId('all');
+    }
+  }, [profiles, activeProfileId]);
 
   const handleTakeDose = (doseId: string, virtualDose?: DoseItem) => {
     const nowTime = new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
@@ -417,18 +570,63 @@ export default function App() {
     });
   };
 
+  const handleArchiveMedication = (medicationId: string) => {
+    const target = medications.find((m) => m.id === medicationId);
+    if (!target) return;
+    const nowIso = new Date().toISOString();
+    setMedications((prev) =>
+      prev.map((m) => (m.id === medicationId ? { ...m, archivedAt: nowIso } : m))
+    );
+    showToast(`Przeniesiono lek „${target.name}” do archiwum.`, () => {
+      setMedications((prev) =>
+        prev.map((m) => (m.id === medicationId ? { ...m, archivedAt: undefined } : m))
+      );
+    });
+  };
+
+  const handleRestoreMedication = (medicationId: string) => {
+    const target = medications.find((m) => m.id === medicationId);
+    if (!target) return;
+    setMedications((prev) =>
+      prev.map((m) => (m.id === medicationId ? { ...m, archivedAt: undefined } : m))
+    );
+    showToast(`Przywrócono lek „${target.name}”.`);
+  };
+
   const handleDeleteMedication = (medicationId: string) => {
     setMedications((prev) => prev.filter((m) => m.id !== medicationId));
     setDoses((prev) => prev.filter((d) => d.medicationId !== medicationId));
   };
 
-  const handleAddTherapy = (newTherapyData: Omit<Therapy, 'id' | 'createdAt'>) => {
+  const handleAddTherapy = (newTherapyData: Omit<Therapy, 'id' | 'createdAt'>): Therapy => {
     const newTherapy: Therapy = {
       ...newTherapyData,
       id: `th-${Date.now()}`,
       createdAt: new Date().toISOString(),
     };
     setTherapies((prev) => [newTherapy, ...prev]);
+    return newTherapy;
+  };
+
+  const handleGetOrCreateDefaultTherapy = (): Therapy => {
+    const existing = therapies.find((t) => t.isActive) || therapies[0];
+    if (existing) return existing;
+    const defaultProfileId =
+      activeProfileId !== 'all' && profiles.some((p) => p.id === activeProfileId)
+        ? activeProfileId
+        : profiles[0]?.id || 'self';
+    const created: Therapy = {
+      id: `th-default-${Date.now()}`,
+      name: 'Moje leki',
+      description: 'Domyślna lista leków utworzona automatycznie.',
+      color: '#0F766E',
+      icon: 'medical_services',
+      profileId: defaultProfileId,
+      isActive: true,
+      createdAt: new Date().toISOString(),
+    };
+    setTherapies((prev) => [created, ...prev]);
+    return created;
   };
 
   const handleUpdateTherapy = (updatedTherapy: Therapy) => {
@@ -458,18 +656,52 @@ export default function App() {
 
   const handleToggleTherapyActive = (therapyId: string) => {
     const target = therapies.find((t) => t.id === therapyId);
-    if (target) {
-      const nextIsActive = !target.isActive;
-      const statusAudit = buildTherapyStatusChangeRecords({
-        therapy: target,
-        medications,
-        nextIsActive,
-      });
-      setMedicationChanges((prev) => [...prev, ...statusAudit]);
-    }
+    if (!target) return;
+    const nextIsActive = !target.isActive;
+    const statusAudit = buildTherapyStatusChangeRecords({
+      therapy: target,
+      medications,
+      nextIsActive,
+    });
+    const addedAuditIds = new Set(statusAudit.map((r) => r.id));
+    setMedicationChanges((prev) => [...prev, ...statusAudit]);
     setTherapies((prev) =>
-      prev.map((t) => (t.id === therapyId ? { ...t, isActive: !t.isActive } : t))
+      prev.map((t) => (t.id === therapyId ? { ...t, isActive: nextIsActive } : t))
     );
+    showToast(
+      nextIsActive
+        ? `Wznowiono terapię „${target.name}”.`
+        : `Wstrzymano terapię „${target.name}”.`,
+      () => {
+        setTherapies((prev) =>
+          prev.map((t) => (t.id === therapyId ? { ...t, isActive: target.isActive } : t))
+        );
+        setMedicationChanges((prev) => prev.filter((r) => !addedAuditIds.has(r.id)));
+      }
+    );
+  };
+
+  const handleArchiveTherapy = (therapyId: string) => {
+    const target = therapies.find((t) => t.id === therapyId);
+    if (!target) return;
+    const nowIso = new Date().toISOString();
+    setTherapies((prev) =>
+      prev.map((t) => (t.id === therapyId ? { ...t, archivedAt: nowIso } : t))
+    );
+    showToast(`Przeniesiono terapię „${target.name}” do archiwum.`, () => {
+      setTherapies((prev) =>
+        prev.map((t) => (t.id === therapyId ? { ...t, archivedAt: undefined } : t))
+      );
+    });
+  };
+
+  const handleRestoreTherapy = (therapyId: string) => {
+    const target = therapies.find((t) => t.id === therapyId);
+    if (!target) return;
+    setTherapies((prev) =>
+      prev.map((t) => (t.id === therapyId ? { ...t, archivedAt: undefined } : t))
+    );
+    showToast(`Przywrócono terapię „${target.name}”.`);
   };
 
   const handleDeleteTherapy = (therapyId: string) => {
@@ -483,7 +715,10 @@ export default function App() {
     );
   };
 
-  const handleAddMedication = (newMedData: Omit<Medication, 'id'>) => {
+  const handleAddMedication = (
+    newMedData: Omit<Medication, 'id'>,
+    therapyOverride?: Therapy
+  ) => {
     const newMed: Medication = {
       ...newMedData,
       id: `med-${Date.now()}`,
@@ -491,7 +726,7 @@ export default function App() {
     setMedications((prev) => [...prev, newMed]);
 
     const todayStr = formatLocalDate();
-    const therapy = therapies.find((t) => t.id === newMed.therapyId);
+    const therapy = therapyOverride || therapies.find((t) => t.id === newMed.therapyId);
     if (!isMedicationActiveOnDate(newMed, todayStr, therapy)) return;
 
     const newDoses: DoseItem[] = newMed.times.map((time) => ({
@@ -500,8 +735,8 @@ export default function App() {
       therapyId: newMed.therapyId,
       profileId: newMed.profileId || therapy?.profileId || 'self',
       medicationName: newMed.name,
-      therapyName: therapy?.name || 'Terapia',
-      therapyColor: therapy?.color || '#10b981',
+      therapyName: therapy?.name || 'Moje leki',
+      therapyColor: therapy?.color || '#0F766E',
       type: newMed.type,
       doseAmount: newMed.doseAmount,
       instructions: newMed.instructions,
@@ -536,15 +771,41 @@ export default function App() {
     setDoses((prev) => refreshDosesAfterMedicationUpdate(prev, updatedMed, therapy, today));
   };
 
-  const handleRefillMedication = (medicationId: string, addAmount?: number) => {
+  const handleRefillMedication = (
+    medicationId: string,
+    addAmount?: number,
+    expiryDate?: string
+  ) => {
+    const target = medications.find((m) => m.id === medicationId);
+    if (!target) return;
+    const prevStock = target.stockQuantity;
+    const prevPkg = target.packageSize;
+    const prevExpiry = target.expiryDate;
+    const pkg = addAmount ?? target.packageSize ?? 30;
+    const unit = MEDICATION_TYPE_LABELS[target.type]?.unit || 'szt.';
+
     setMedications((prev) =>
       prev.map((m) => {
         if (m.id !== medicationId) return m;
-        const pkg = addAmount ?? m.packageSize ?? 30;
-        const nextStock = (m.stockQuantity ?? 0) + pkg;
-        return { ...m, stockQuantity: nextStock, packageSize: m.packageSize ?? pkg };
+        const nextStock = Number(((m.stockQuantity ?? 0) + pkg).toFixed(2));
+        return {
+          ...m,
+          stockQuantity: nextStock,
+          packageSize: m.packageSize ?? pkg,
+          expiryDate: expiryDate !== undefined ? expiryDate : m.expiryDate,
+        };
       })
     );
+
+    showToast(`Dodano opakowanie (+${pkg} ${unit}) dla „${target.name}”.`, () => {
+      setMedications((prev) =>
+        prev.map((m) =>
+          m.id === medicationId
+            ? { ...m, stockQuantity: prevStock, packageSize: prevPkg, expiryDate: prevExpiry }
+            : m
+        )
+      );
+    });
   };
 
   const handleUpdateStockAndExpiry = (
@@ -559,10 +820,52 @@ export default function App() {
     );
   };
 
+  const handleBackupCompleted = (location: string) => {
+    const now = new Date();
+    const dateLabel =
+      now.toLocaleDateString('pl-PL') +
+      ' ' +
+      now.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+    setLastBackupMeta({ dateLabel, location });
+    setLastBackupAtIso(now.toISOString());
+  };
+
+  const handleUpdateStage3Prefs = (partial: Partial<Stage3Preferences>) => {
+    setStage3Prefs((prev) => ({ ...prev, ...partial }));
+  };
+
+  const showBackupReminderBanner = useMemo(() => {
+    if (!stage3Prefs.backupReminderEnabled || medications.length === 0) return false;
+    const nowMs = Date.now();
+    const overdue = lastBackupAtIso
+      ? (nowMs - Date.parse(lastBackupAtIso)) / (1000 * 60 * 60 * 24) >= 30
+      : false;
+    if (!overdue) return false;
+    if (backupReminderShownAtIso) {
+      const daysSinceDismiss = (nowMs - Date.parse(backupReminderShownAtIso)) / (1000 * 60 * 60 * 24);
+      if (daysSinceDismiss < 7) return false;
+    }
+    return true;
+  }, [stage3Prefs.backupReminderEnabled, medications.length, lastBackupAtIso, backupReminderShownAtIso]);
+
   const handleImportBackupData = (
     payload: MedPlanerBackupPayload,
     mode: 'replace' | 'merge'
   ) => {
+    const now = new Date();
+    const savedAtLabel =
+      now.toLocaleDateString('pl-PL') +
+      ' ' +
+      now.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+    setPreRestoreSnapshot({
+      savedAtLabel,
+      profiles,
+      therapies,
+      medications,
+      doses,
+      medicationChanges,
+    });
+
     const nextState = applyBackupImport(
       { profiles, therapies, medications, doses, medicationChanges },
       payload,
@@ -582,18 +885,34 @@ export default function App() {
     }
   };
 
+  const handleUndoLastRestore = () => {
+    if (!preRestoreSnapshot) return;
+    setProfiles(preRestoreSnapshot.profiles);
+    setTherapies(preRestoreSnapshot.therapies);
+    setMedications(preRestoreSnapshot.medications);
+    setDoses(preRestoreSnapshot.doses);
+    setMedicationChanges(preRestoreSnapshot.medicationChanges);
+    setPreRestoreSnapshot(null);
+    showToast('Przywrócono dane sprzed ostatniego importu.');
+  };
+
   const handleResetSampleData = () => {
     setProfiles(INITIAL_PROFILES);
     setTherapies(INITIAL_THERAPIES);
     setMedications(INITIAL_MEDICATIONS);
     setDoses(generateSampleDoses(INITIAL_THERAPIES, INITIAL_MEDICATIONS));
     setMedicationChanges(INITIAL_MED_CHANGES);
+    setPreRestoreSnapshot(null);
     setActiveProfileId('all');
     localStorage.removeItem('medplaner_profiles');
     localStorage.removeItem('medplaner_therapies');
     localStorage.removeItem('medplaner_meds');
     localStorage.removeItem('medplaner_doses');
     localStorage.removeItem('medplaner_med_changes');
+    localStorage.removeItem('medplaner_selected_profile');
+    localStorage.removeItem('medplaner_onboarding_permissions_prompted');
+    localStorage.removeItem('medplaner_pre_restore_snapshot');
+    showToast('Przywrócono przykładowe dane.');
   };
 
   const handleCreateProfileData = (data: Omit<FamilyProfile, 'id'>): FamilyProfile => {
@@ -667,11 +986,11 @@ export default function App() {
     e.preventDefault();
     const trimmed = newProfileName.trim();
     if (!trimmed) {
-      setProfileFormError('Wpisz imię lub nazwę profilu.');
+      setProfileFormError('Wpisz imię lub nazwę osoby.');
       return;
     }
     if (isDuplicateProfileName(trimmed, profiles)) {
-      setProfileFormError(`Profil o nazwie "${trimmed}" już istnieje.`);
+      setProfileFormError(`Osoba o nazwie "${trimmed}" już istnieje.`);
       return;
     }
     const created = handleCreateProfileData({
@@ -703,13 +1022,15 @@ export default function App() {
   const activeProfileObj = profiles.find((p) => p.id === activeProfileId);
   const sidebarScopeLabel =
     sidebarScopeProfileId === 'all'
-      ? 'Wszystkie profile'
-      : activeProfileObj?.name || 'Aktywny profil';
+      ? 'Wszystkie osoby'
+      : activeProfileObj?.name || 'Wybrana osoba';
 
   const sidebarMedications = useMemo(() => {
     return medications.filter((m) => {
-      if (sidebarScopeProfileId === 'all') return true;
+      if (m.archivedAt) return false;
       const therapy = therapies.find((t) => t.id === m.therapyId);
+      if (therapy?.archivedAt) return false;
+      if (sidebarScopeProfileId === 'all') return true;
       return resolveProfileId(m.profileId, m, therapy) === sidebarScopeProfileId;
     });
   }, [medications, therapies, sidebarScopeProfileId]);
@@ -717,9 +1038,9 @@ export default function App() {
   const cabinetAlerts = useMemo(
     () =>
       sidebarMedications
-        .map((m) => ({ med: m, eval: evaluateCabinetStatus(m) }))
+        .map((m) => ({ med: m, eval: evaluateCabinetStatus(m, undefined, lowStockPercent) }))
         .filter((x) => x.eval.status !== 'ok'),
-    [sidebarMedications]
+    [sidebarMedications, lowStockPercent]
   );
 
   return (
@@ -799,6 +1120,17 @@ export default function App() {
                 profiles={profiles}
                 medicationChanges={medicationChanges}
                 activeProfileId={activeProfileId}
+                lowStockPercent={lowStockPercent}
+                onChangeLowStockPercent={setLowStockPercent}
+                lastBackupMeta={lastBackupMeta}
+                hasUndoRestore={Boolean(preRestoreSnapshot)}
+                undoRestoreLabel={preRestoreSnapshot?.savedAtLabel ?? null}
+                stage3Prefs={stage3Prefs}
+                onUpdateStage3Prefs={handleUpdateStage3Prefs}
+                showBackupReminderBanner={showBackupReminderBanner}
+                onDismissBackupReminderBanner={() => setBackupReminderShownAtIso(new Date().toISOString())}
+                onBackupCompleted={handleBackupCompleted}
+                onUndoLastRestore={handleUndoLastRestore}
                 activeTab={simulatorTab}
                 onTabChange={setSimulatorTab}
                 onSelectProfile={setActiveProfileId}
@@ -811,16 +1143,22 @@ export default function App() {
                 onUndoDose={handleUndoDose}
                 onUpdateDoseNote={handleUpdateDoseNote}
                 onAddTherapy={handleAddTherapy}
+                onGetOrCreateDefaultTherapy={handleGetOrCreateDefaultTherapy}
                 onUpdateTherapy={handleUpdateTherapy}
                 onToggleTherapyActive={handleToggleTherapyActive}
+                onArchiveTherapy={handleArchiveTherapy}
+                onRestoreTherapy={handleRestoreTherapy}
                 onDeleteTherapy={handleDeleteTherapy}
                 onAddMedication={handleAddMedication}
                 onUpdateMedication={handleUpdateMedication}
+                onArchiveMedication={handleArchiveMedication}
+                onRestoreMedication={handleRestoreMedication}
                 onDeleteMedication={handleDeleteMedication}
                 onRefillMedication={handleRefillMedication}
                 onUpdateStockAndExpiry={handleUpdateStockAndExpiry}
                 onImportBackupData={handleImportBackupData}
                 onResetSampleData={handleResetSampleData}
+                onShowToast={showToast}
               />
             </div>
 
@@ -879,7 +1217,7 @@ export default function App() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Users className="w-4 h-4 text-teal-700" />
-                    <h3 className="text-sm font-extrabold text-slate-900">Profile bliskich</h3>
+                    <h3 className="text-sm font-extrabold text-slate-900">Osoby</h3>
                   </div>
                   <div className="flex items-center gap-3">
                     <button
@@ -958,8 +1296,8 @@ export default function App() {
                             setSidebarEditProfileId(p.id);
                             setIsSidebarProfileManagerOpen(true);
                           }}
-                          title={`Edytuj profil ${p.name}`}
-                          aria-label={`Edytuj profil ${p.name}`}
+                          title={`Edytuj osobę ${p.name}`}
+                          aria-label={`Edytuj osobę ${p.name}`}
                           className={`p-1.5 transition-colors ${
                             selected
                               ? 'text-teal-100 hover:text-white hover:bg-teal-800'
@@ -978,10 +1316,10 @@ export default function App() {
                           }}
                           title={
                             canDelete
-                              ? `Usuń profil ${p.name}`
-                              : 'Ostatniego profilu nie można usunąć'
+                              ? `Usuń osobę ${p.name}`
+                              : 'Ostatniej osoby nie można usunąć'
                           }
-                          aria-label={`Usuń profil ${p.name}`}
+                          aria-label={`Usuń osobę ${p.name}`}
                           className={`p-1.5 pr-2 transition-colors ${
                             !canDelete
                               ? 'opacity-30 cursor-not-allowed'
@@ -1042,12 +1380,12 @@ export default function App() {
                               type="button"
                               onClick={() => setNewProfileColor(hex)}
                               aria-label={`Wybierz kolor ${hex}`}
-                              className={`w-6 h-6 rounded-full flex items-center justify-center ${
-                                active ? 'ring-2 ring-offset-1 ring-slate-900' : ''
+                              className={`w-9 h-9 rounded-full flex items-center justify-center transition-transform ${
+                                active ? 'ring-2 ring-offset-1 ring-slate-900 scale-105' : ''
                               }`}
                               style={{ backgroundColor: hex }}
                             >
-                              {active && <Check className="w-3 h-3 text-white" />}
+                              {active && <Check className="w-4 h-4 text-white" />}
                             </button>
                           );
                         })}
@@ -1096,8 +1434,8 @@ export default function App() {
                         }`}
                       >
                         {sidebarShowAllProfiles
-                          ? `Tylko ${activeProfileObj?.name || 'profil'}`
-                          : 'Wszystkie profile'}
+                          ? `Tylko ${activeProfileObj?.name || 'wybrana osoba'}`
+                          : 'Wszystkie osoby'}
                       </button>
                     )}
                     <button
@@ -1204,6 +1542,30 @@ export default function App() {
           <code className="text-slate-400">flutter build apk --release</code>
         </div>
       </footer>
+
+      {/* Global 6s Toast / Undo Snackbar */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] w-[calc(100%-2rem)] max-w-md bg-slate-900 text-white rounded-2xl px-4 py-3 shadow-2xl border border-slate-700 flex items-center justify-between gap-3"
+        >
+          <span className="text-xs font-semibold leading-snug">{toast.message}</span>
+          {toast.undoAction && (
+            <button
+              type="button"
+              onClick={() => {
+                const fn = toast.undoAction;
+                setToast(null);
+                fn?.();
+              }}
+              className="px-3 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-extrabold shrink-0 transition-colors"
+            >
+              Cofnij
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

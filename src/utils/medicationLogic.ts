@@ -27,6 +27,7 @@ export interface Therapy {
   startDate?: string; // YYYY-MM-DD (opcjonalnie, informacyjnie)
   endDate?: string; // YYYY-MM-DD (opcjonalnie, informacyjnie)
   isActive: boolean;
+  archivedAt?: string;
   createdAt: string;
 }
 
@@ -48,6 +49,7 @@ export interface Medication {
   lowStockThreshold?: number; // Próg ostrzeżenia o kończącym się zapasie (np. 5)
   expiryDate?: string; // Termin ważności YYYY-MM-DD
   profileId?: string;
+  archivedAt?: string;
 }
 
 export interface DoseItem {
@@ -127,9 +129,15 @@ export function validateDateRange(startDate?: string, endDate?: string): string 
  * Determine if a stored dose should be visible when its therapy may be paused/archived.
  * Active therapies show all doses; paused therapies hide pending/snoozed doses while preserving taken/skipped history.
  */
-export function isDoseVisibleForTherapy(dose: DoseItem, therapy?: Therapy): boolean {
-  if (!therapy) return true;
-  if (therapy.isActive) return true;
+export function isDoseVisibleForTherapy(
+  dose: DoseItem,
+  therapy?: Therapy,
+  medication?: Medication
+): boolean {
+  const isBlocked = Boolean(
+    (therapy && (!therapy.isActive || therapy.archivedAt)) || medication?.archivedAt
+  );
+  if (!isBlocked) return true;
   return dose.status === 'taken' || dose.status === 'skipped';
 }
 
@@ -189,11 +197,13 @@ export type CabinetAlertStatus = 'ok' | 'low_stock' | 'expiring_soon' | 'expired
 
 export function evaluateCabinetStatus(
   medication: Medication,
-  referenceDateStr: string = formatLocalDate()
+  referenceDateStr: string = formatLocalDate(),
+  lowStockPercent?: number
 ): {
   status: CabinetAlertStatus;
   daysUntilExpiry: number | null;
   isLowStock: boolean;
+  effectiveThreshold: number;
 } {
   let daysUntilExpiry: number | null = null;
   if (medication.expiryDate) {
@@ -202,20 +212,31 @@ export function evaluateCabinetStatus(
     daysUntilExpiry = Math.ceil((expMs - refMs) / 86400000);
   }
 
-  const threshold = medication.lowStockThreshold ?? 5;
+  let effectiveThreshold = medication.lowStockThreshold ?? 5;
+  if (
+    typeof lowStockPercent === 'number' &&
+    Number.isFinite(lowStockPercent) &&
+    lowStockPercent > 0 &&
+    typeof medication.packageSize === 'number' &&
+    medication.packageSize > 0
+  ) {
+    effectiveThreshold = Math.max(1, Math.round((medication.packageSize * lowStockPercent) / 100));
+  }
+
   const isLowStock =
-    typeof medication.stockQuantity === 'number' && medication.stockQuantity <= threshold;
+    typeof medication.stockQuantity === 'number' &&
+    medication.stockQuantity <= effectiveThreshold;
 
   if (daysUntilExpiry !== null && daysUntilExpiry < 0) {
-    return { status: 'expired', daysUntilExpiry, isLowStock };
+    return { status: 'expired', daysUntilExpiry, isLowStock, effectiveThreshold };
   }
   if (daysUntilExpiry !== null && daysUntilExpiry <= 30) {
-    return { status: 'expiring_soon', daysUntilExpiry, isLowStock };
+    return { status: 'expiring_soon', daysUntilExpiry, isLowStock, effectiveThreshold };
   }
   if (isLowStock) {
-    return { status: 'low_stock', daysUntilExpiry, isLowStock };
+    return { status: 'low_stock', daysUntilExpiry, isLowStock, effectiveThreshold };
   }
-  return { status: 'ok', daysUntilExpiry, isLowStock };
+  return { status: 'ok', daysUntilExpiry, isLowStock, effectiveThreshold };
 }
 
 /**
@@ -242,7 +263,10 @@ export function isMedicationActiveOnDate(
   dateStr: string,
   therapy?: Therapy
 ): boolean {
-  if (therapy && !therapy.isActive) {
+  if (medication.archivedAt) {
+    return false;
+  }
+  if (therapy && (!therapy.isActive || therapy.archivedAt)) {
     return false;
   }
   if (medication.startDate && dateStr < medication.startDate) {
@@ -379,7 +403,8 @@ export function buildDosesForDate(
   const visibleStoredForDate = storedDoses.filter((d) => {
     if (d.date !== dateStr) return false;
     const therapy = therapyMap.get(d.therapyId);
-    return isDoseVisibleForTherapy(d, therapy);
+    const med = medMap.get(d.medicationId);
+    return isDoseVisibleForTherapy(d, therapy, med);
   });
 
   const storedIds = new Set(visibleStoredForDate.map((d) => d.id));
@@ -716,6 +741,7 @@ export interface TherapyPdfTherapySummary {
   therapyId: string;
   therapyName: string;
   isActive: boolean;
+  isArchived?: boolean;
   therapyColor: string;
   medications: TherapyPdfMedicationRow[];
   totalScheduled: number;
@@ -1013,7 +1039,8 @@ export function buildTherapyPdfReportData(params: {
       return false;
     }
     const therapy = therapyMap.get(d.therapyId);
-    return isDoseVisibleForTherapy(d, therapy);
+    const med = scopedMedications.find((m) => m.id === d.medicationId);
+    return isDoseVisibleForTherapy(d, therapy, med);
   });
 
   const medBuckets = new Map<string, { scheduled: number; taken: number; skipped: number }>();
@@ -1092,6 +1119,7 @@ export function buildTherapyPdfReportData(params: {
       therapyId: th.id,
       therapyName: th.name,
       isActive: th.isActive,
+      isArchived: Boolean(th.archivedAt),
       therapyColor: th.color,
       medications: medRows,
       totalScheduled: thScheduled,
@@ -1344,6 +1372,11 @@ export function normalizeImportedBackupPayload(
             ? String(t.endDate ?? t.end_date).trim().slice(0, 10)
             : undefined,
         isActive,
+        archivedAt:
+          typeof (t.archivedAt ?? t.archived_at) === 'string' &&
+          String(t.archivedAt ?? t.archived_at).trim()
+            ? String(t.archivedAt ?? t.archived_at).trim()
+            : undefined,
         createdAt:
           typeof (t.createdAt ?? t.created_at) === 'string' &&
           String(t.createdAt ?? t.created_at).trim()
@@ -1426,6 +1459,11 @@ export function normalizeImportedBackupPayload(
         expiryDate:
           typeof rawExpiry === 'string' && rawExpiry.trim()
             ? rawExpiry.trim().slice(0, 10)
+            : undefined,
+        archivedAt:
+          typeof (m.archivedAt ?? m.archived_at) === 'string' &&
+          String(m.archivedAt ?? m.archived_at).trim()
+            ? String(m.archivedAt ?? m.archived_at).trim()
             : undefined,
       };
     });
@@ -1675,6 +1713,23 @@ export function applyBackupImport(
     doses: mergeById(current.doses, remappedDoses),
     medicationChanges: mergeById(current.medicationChanges ?? [], remappedChanges),
   };
+}
+
+/**
+ * Extract earliest and latest YYYY-MM-DD dose log dates for backup comparison previews.
+ */
+export function getDoseLogDateBounds(doses: DoseItem[]): {
+  earliest: string | null;
+  latest: string | null;
+} {
+  let earliest: string | null = null;
+  let latest: string | null = null;
+  for (const d of doses) {
+    if (!d.date) continue;
+    if (!earliest || d.date < earliest) earliest = d.date;
+    if (!latest || d.date > latest) latest = d.date;
+  }
+  return { earliest, latest };
 }
 
 

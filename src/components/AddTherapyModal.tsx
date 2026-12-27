@@ -9,7 +9,7 @@ interface AddTherapyModalProps {
   defaultProfileId?: string;
   therapyToEdit?: Therapy | null;
   onClose: () => void;
-  onSave: (therapy: Omit<Therapy, 'id' | 'createdAt'>) => void;
+  onSave: (therapy: Omit<Therapy, 'id' | 'createdAt'>) => Therapy | void;
   onUpdate?: (therapy: Therapy) => void;
   onCreateProfile?: (data: Omit<FamilyProfile, 'id'>) => FamilyProfile;
 }
@@ -183,16 +183,16 @@ export const AddTherapyModal: React.FC<AddTherapyModalProps> = ({
                     htmlFor="therapy-profile"
                     className="text-sm font-semibold text-slate-700 flex items-center gap-1.5"
                   >
-                    <Users className="w-4 h-4 text-slate-500" /> Profil osoby
+                    <Users className="w-4 h-4 text-slate-500" /> Osoba
                   </label>
                   {onCreateProfile && (
                     <button
                       type="button"
                       onClick={() => setIsQuickProfileOpen(true)}
-                      className="text-xs font-bold text-teal-700 hover:text-teal-800 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors"
+                      className="text-xs font-bold text-teal-700 hover:text-teal-800 bg-teal-50 hover:bg-teal-100 px-2.5 py-1.5 rounded-lg flex items-center gap-1 transition-colors"
                     >
                       <UserPlus className="w-3.5 h-3.5" />
-                      <span>+ Nowy profil</span>
+                      <span>+ Nowa osoba</span>
                     </button>
                   )}
                 </div>
@@ -328,7 +328,7 @@ export const AddTherapyModal: React.FC<AddTherapyModalProps> = ({
                       type="button"
                       onClick={() => setColor(c.hex)}
                       aria-label={`Wybierz kolor ${c.label}`}
-                      className="w-9 h-9 rounded-full flex items-center justify-center transition-transform hover:scale-105 relative focus:outline-hidden focus:ring-2 focus:ring-offset-2 focus:ring-teal-500"
+                      className="w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-105 relative focus:outline-hidden focus:ring-2 focus:ring-offset-2 focus:ring-teal-500"
                       style={{ backgroundColor: c.hex }}
                     >
                       {isSelected && <Check className="w-5 h-5 text-white drop-shadow-xs" />}

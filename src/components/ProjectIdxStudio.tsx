@@ -413,7 +413,7 @@ export const ProjectIdxStudio: React.FC = () => {
                 <strong>SCHEDULE_EXACT_ALARM:</strong> Powiadomienia wybudzają telefon dokładnie o wyznaczonej minucie, ignorując tryb Doze Mode w systemie Android.
               </li>
               <li>
-                <strong>Akcje bezpośrednie w powiadomieniu:</strong> Kliknięcie "Wziąłem" lub "Odłóż (15 min)" od razu zapisuje stan w lokalnej bazie bez konieczności otwierania aplikacji.
+                <strong>Akcje bezpośrednie w powiadomieniu:</strong> Kliknięcie "Przyjęte" lub "Odłóż (15 min)" od razu zapisuje stan w lokalnej bazie bez konieczności otwierania aplikacji.
               </li>
             </ul>
           </div>

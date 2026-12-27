@@ -46,8 +46,14 @@ class _TherapyPdfReportSheetState extends State<TherapyPdfReportSheet> {
     final now = DateTime.now();
     _endDate = DateTime(now.year, now.month, now.day);
     _startDate = _endDate.subtract(const Duration(days: 29));
-    _selectedProfileName = widget.initialProfileName;
+    _selectedProfileName = widget.initialProfileName ?? DatabaseService.instance.selectedProfileNotifier.value;
     _loadInitial();
+  }
+
+  bool get _isDateRangeInvalid {
+    final start = DateTime(_startDate.year, _startDate.month, _startDate.day);
+    final end = DateTime(_endDate.year, _endDate.month, _endDate.day);
+    return end.isBefore(start);
   }
 
   Future<void> _loadInitial() async {
@@ -81,6 +87,10 @@ class _TherapyPdfReportSheetState extends State<TherapyPdfReportSheet> {
   }
 
   Future<void> _refreshPreview() async {
+    if (_isDateRangeInvalid) {
+      setState(() => _previewData = null);
+      return;
+    }
     final config = TherapyPdfReportConfig(
       profileName: _selectedProfileName,
       includeAllTherapies: _includeAllTherapies,
@@ -115,7 +125,7 @@ class _TherapyPdfReportSheetState extends State<TherapyPdfReportSheet> {
   }
 
   Future<void> _handleExport({required bool preview}) async {
-    if (_previewData == null || _isGenerating) return;
+    if (_previewData == null || _isGenerating || _isDateRangeInvalid) return;
     setState(() => _isGenerating = true);
     try {
       if (preview) {
@@ -123,12 +133,12 @@ class _TherapyPdfReportSheetState extends State<TherapyPdfReportSheet> {
       } else {
         await PdfReportService.instance.shareReportPdf(_previewData!);
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Nie udało się wygenerować PDF: $e'),
-            backgroundColor: Colors.redAccent,
+            content: const Text('Nie udało się przygotować raportu PDF. Sprawdź wybrany zakres danych i spróbuj ponownie.'),
+            backgroundColor: Colors.red.shade700,
           ),
         );
       }
@@ -174,23 +184,24 @@ class _TherapyPdfReportSheetState extends State<TherapyPdfReportSheet> {
                     child: Icon(Icons.picture_as_pdf_outlined, color: Colors.teal.shade700, size: 22),
                   ),
                   const SizedBox(width: 10),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        const Text(
                           'Generator Raportu PDF',
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                         ),
                         Text(
                           'Dokument A4 dla lekarza z historią zmian dawek',
-                          style: TextStyle(fontSize: 11.5, color: Colors.grey),
+                          style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
                         ),
                       ],
                     ),
                   ),
                   IconButton(
                     icon: const Icon(Icons.close),
+                    tooltip: 'Zamknij',
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],
@@ -202,8 +213,8 @@ class _TherapyPdfReportSheetState extends State<TherapyPdfReportSheet> {
                     : ListView(
                         children: [
                           const Text(
-                            '1. Profil pacjenta',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                            '1. Osoba',
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                           ),
                           const SizedBox(height: 6),
                           Wrap(
@@ -211,7 +222,7 @@ class _TherapyPdfReportSheetState extends State<TherapyPdfReportSheet> {
                             runSpacing: 6,
                             children: [
                               ChoiceChip(
-                                label: const Text('Wszystkie profile', style: TextStyle(fontSize: 12)),
+                                label: const Text('Wszystkie osoby', style: TextStyle(fontSize: 13)),
                                 selected: _selectedProfileName == null,
                                 selectedColor: Colors.teal.shade100,
                                 onSelected: (_) {
@@ -268,8 +279,8 @@ class _TherapyPdfReportSheetState extends State<TherapyPdfReportSheet> {
                           if (!_includeAllTherapies)
                             if (scopedTherapies.isEmpty)
                               Text(
-                                'Brak terapii dla wybranego profilu.',
-                                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                                'Brak terapii dla wybranej osoby.',
+                                style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
                               )
                             else
                               Column(
@@ -374,6 +385,29 @@ class _TherapyPdfReportSheetState extends State<TherapyPdfReportSheet> {
                               ),
                             ],
                           ),
+                          if (_isDateRangeInvalid) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: Colors.red.shade50,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: Colors.red.shade300),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.error_outline, size: 18, color: Colors.red.shade800),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Data końcowa („Do”) nie może być wcześniejsza niż data początkowa („Od”).',
+                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.red.shade900),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 14),
                           const Text(
                             '4. Szczegółowość dokumentu',
@@ -455,7 +489,28 @@ class _TherapyPdfReportSheetState extends State<TherapyPdfReportSheet> {
                         ],
                       ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.orange.shade50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.orange.shade300),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.privacy_tip_outlined, size: 18, color: Colors.orange.shade900),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Raport zawiera dane medyczne — upewnij się, komu go udostępniasz.',
+                        style: TextStyle(fontSize: 13, color: Colors.grey.shade900),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
@@ -463,12 +518,13 @@ class _TherapyPdfReportSheetState extends State<TherapyPdfReportSheet> {
                       style: OutlinedButton.styleFrom(
                         foregroundColor: Colors.teal.shade800,
                         side: BorderSide(color: Colors.teal.shade300),
-                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        minimumSize: const Size(0, 48),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
                       icon: const Icon(Icons.print_outlined, size: 18),
-                      label: const Text('Podgląd / Drukuj', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-                      onPressed: (_previewData == null || _isGenerating) ? null : () => _handleExport(preview: true),
+                      label: const Text('Podgląd / Drukuj', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      onPressed: (_previewData == null || _isGenerating || _isDateRangeInvalid) ? null : () => _handleExport(preview: true),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -477,7 +533,8 @@ class _TherapyPdfReportSheetState extends State<TherapyPdfReportSheet> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.teal.shade700,
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        minimumSize: const Size(0, 48),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
                       icon: _isGenerating
@@ -486,12 +543,12 @@ class _TherapyPdfReportSheetState extends State<TherapyPdfReportSheet> {
                               height: 16,
                               child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                             )
-                          : const Icon(Icons.picture_as_pdf, size: 18),
+                          : const Icon(Icons.share_outlined, size: 18),
                       label: Text(
-                        _isGenerating ? 'Generuję...' : 'Eksportuj PDF',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                        _isGenerating ? 'Generuję...' : 'Udostępnij PDF',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                       ),
-                      onPressed: (_previewData == null || _isGenerating) ? null : () => _handleExport(preview: false),
+                      onPressed: (_previewData == null || _isGenerating || _isDateRangeInvalid) ? null : () => _handleExport(preview: false),
                     ),
                   ),
                 ],
