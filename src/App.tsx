@@ -45,11 +45,60 @@ import {
   Stage3Preferences,
 } from './components/MoreSettingsView';
 import { TherapyPdfReportModal } from './components/TherapyPdfReportModal';
+import { WelcomeScreen, DataConfirmDialog, WelcomeChoice } from './components/WelcomeScreen';
 import {
   ProfileManagerModal,
   PROFILE_COLOR_PALETTE,
   PROFILE_RELATION_OPTIONS,
 } from './components/ProfileManagerModal';
+
+const EMPTY_PROFILES: FamilyProfile[] = [
+  { id: 'self', name: 'Mój profil', relation: 'Główny', avatarColor: '#0F766E' },
+];
+
+const ONBOARDED_KEY = 'medplaner_onboarded';
+// Klucze zapisywane przez wcześniejsze wersje — ich obecność oznacza
+// użytkownika, który już korzystał z aplikacji w tej przeglądarce.
+const EXISTING_DATA_KEYS = [
+  'medplaner_profiles',
+  'medplaner_therapies',
+  'medplaner_meds',
+  'medplaner_doses',
+  'medplaner_med_changes',
+  'medplaner_selected_profile',
+  'medplaner_stage3_prefs',
+  'medplaner_last_backup_meta',
+  'medplaner_last_backup_at',
+  'medplaner_pre_restore_snapshot',
+];
+
+/**
+ * Czy pokazać ekran powitalny. Wywoływane raz, w inicjalizatorze stanu,
+ * zanim efekty zapiszą dane demonstracyjne do localStorage.
+ * - flaga '1'  -> wybór już dokonany, nie pokazuj;
+ * - flaga 'pending' -> pierwsze wejście przerwane przed wyborem, pokaż ponownie;
+ * - brak flagi, ale są dane z wcześniejszych wizyt -> istniejący użytkownik,
+ *   ustaw flagę automatycznie i nie blokuj go ekranem;
+ * - brak flagi i brak danych -> naprawdę nowy użytkownik, pokaż ekran.
+ */
+function shouldShowWelcomeOnFirstRun(): boolean {
+  try {
+    const flag = localStorage.getItem(ONBOARDED_KEY);
+    if (flag === '1') return false;
+    if (flag === 'pending') return true;
+    const hasExistingData = EXISTING_DATA_KEYS.some(
+      (key) => localStorage.getItem(key) !== null
+    );
+    if (hasExistingData) {
+      localStorage.setItem(ONBOARDED_KEY, '1');
+      return false;
+    }
+    localStorage.setItem(ONBOARDED_KEY, 'pending');
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 const INITIAL_PROFILES: FamilyProfile[] = [
   { id: 'self', name: 'Mój profil', relation: 'Główny', avatarColor: '#0F766E' },
@@ -235,6 +284,14 @@ function generateSampleDoses(therapies: Therapy[], medications: Medication[]): D
 
 export default function App() {
   const [appTab, setAppTab] = useState<SimulatorTab>('today');
+  const [welcomeOpen, setWelcomeOpen] = useState<boolean>(() =>
+    shouldShowWelcomeOnFirstRun()
+  );
+  const [welcomeIsFirstRun, setWelcomeIsFirstRun] = useState<boolean>(welcomeOpen);
+  const [pendingDataConfirm, setPendingDataConfirm] = useState<
+    'empty' | 'sample' | null
+  >(null);
+  const [autoOpenImportSignal, setAutoOpenImportSignal] = useState(0);
   const [activeProfileId, setActiveProfileId] = useState<string>(() => {
     try {
       return localStorage.getItem('medplaner_selected_profile') || 'all';
@@ -911,6 +968,65 @@ export default function App() {
     showToast('Przywrócono przykładowe dane.');
   };
 
+  const markOnboarded = () => {
+    try {
+      localStorage.setItem(ONBOARDED_KEY, '1');
+    } catch {}
+  };
+
+  const handleStartEmpty = () => {
+    setProfiles(EMPTY_PROFILES);
+    setTherapies([]);
+    setMedications([]);
+    setDoses([]);
+    setMedicationChanges([]);
+    setPreRestoreSnapshot(null);
+    setActiveProfileId('self');
+    setAppTab('today');
+    showToast('Zaczynasz od pustej bazy. Dodaj pierwszy lek, gdy będziesz gotowy.');
+  };
+
+  const handleWelcomeChoice = (choice: WelcomeChoice) => {
+    if (choice === 'import') {
+      markOnboarded();
+      setWelcomeOpen(false);
+      setAppTab('sync');
+      setAutoOpenImportSignal((n) => n + 1);
+      return;
+    }
+    if (!welcomeIsFirstRun) {
+      // Ponowne otwarcie ekranu: wybór zastąpi obecne dane, więc najpierw potwierdź.
+      setPendingDataConfirm(choice);
+      return;
+    }
+    markOnboarded();
+    setWelcomeOpen(false);
+    if (choice === 'empty') {
+      handleStartEmpty();
+    } else {
+      setAppTab('today');
+      showToast('Oglądasz przykładową bazę z fikcyjnymi lekami.');
+    }
+  };
+
+  const handleShowWelcomeAgain = () => {
+    setWelcomeIsFirstRun(false);
+    setWelcomeOpen(true);
+  };
+
+  const handleConfirmPendingData = () => {
+    const action = pendingDataConfirm;
+    setPendingDataConfirm(null);
+    markOnboarded();
+    setWelcomeOpen(false);
+    if (action === 'empty') {
+      handleStartEmpty();
+    } else if (action === 'sample') {
+      handleResetSampleData();
+      setAppTab('today');
+    }
+  };
+
   const handleCreateProfileData = (data: Omit<FamilyProfile, 'id'>): FamilyProfile => {
     const created: FamilyProfile = {
       id: `prof-${Date.now()}`,
@@ -1131,6 +1247,10 @@ export default function App() {
                 onUpdateStockAndExpiry={handleUpdateStockAndExpiry}
                 onImportBackupData={handleImportBackupData}
                 onResetSampleData={handleResetSampleData}
+                onStartEmpty={() => setPendingDataConfirm('empty')}
+                onShowWelcomeAgain={handleShowWelcomeAgain}
+                autoOpenImportSignal={autoOpenImportSignal}
+                onAutoOpenImportConsumed={() => setAutoOpenImportSignal(0)}
                 onShowToast={showToast}
               />
             </div>
@@ -1540,6 +1660,33 @@ export default function App() {
           <code className="text-slate-400">flutter build apk --release</code>
         </div>
       </footer>
+
+      {welcomeOpen && (
+        <WelcomeScreen
+          prefs={stage3Prefs}
+          isFirstRun={welcomeIsFirstRun}
+          onChoose={handleWelcomeChoice}
+          onClose={welcomeIsFirstRun ? undefined : () => setWelcomeOpen(false)}
+        />
+      )}
+
+      {pendingDataConfirm && (
+        <DataConfirmDialog
+          title={
+            pendingDataConfirm === 'empty'
+              ? 'Zacząć od pustej bazy?'
+              : 'Zamienić dane na przykładowe?'
+          }
+          message={
+            pendingDataConfirm === 'empty'
+              ? 'Usuniemy z tej przeglądarki wszystkie obecne leki, terapie, dawki i osoby. Zostanie jeden pusty profil „Mój profil”. Jeśli chcesz zachować obecne dane, najpierw zapisz kopię w zakładce „Kopia”.'
+              : 'Obecne leki, terapie i dawki zostaną zastąpione przykładowymi danymi do testów. Jeśli chcesz zachować obecne dane, najpierw zapisz kopię w zakładce „Kopia”.'
+          }
+          confirmLabel={pendingDataConfirm === 'empty' ? 'Tak, wyczyść' : 'Tak, zamień'}
+          onCancel={() => setPendingDataConfirm(null)}
+          onConfirm={handleConfirmPendingData}
+        />
+      )}
 
       {/* Global 6s Toast / Undo Snackbar */}
       {toast && (

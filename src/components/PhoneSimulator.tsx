@@ -73,6 +73,7 @@ import { DrugDatabaseOverlay } from './DrugDatabaseOverlay';
 import { MedicineCabinetView } from './MedicineCabinetView';
 import { ProfileManagerModal, ConfirmDialogModal } from './ProfileManagerModal';
 import { TherapyPdfReportModal } from './TherapyPdfReportModal';
+import { DataConfirmDialog } from './WelcomeScreen';
 import {
   DEFAULT_STAGE3_PREFERENCES,
   MoreSettingsView,
@@ -129,6 +130,10 @@ interface PhoneSimulatorProps {
   onUpdateStockAndExpiry: (medicationId: string, stockQuantity: number, expiryDate?: string) => void;
   onImportBackupData: (payload: MedPlanerBackupPayload, mode: 'replace' | 'merge') => void;
   onResetSampleData: () => void;
+  onStartEmpty?: () => void;
+  onShowWelcomeAgain?: () => void;
+  autoOpenImportSignal?: number;
+  onAutoOpenImportConsumed?: () => void;
   onShowToast?: (message: string, undoAction?: () => void) => void;
 }
 
@@ -177,6 +182,10 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   onUpdateStockAndExpiry,
   onImportBackupData,
   onResetSampleData,
+  onStartEmpty,
+  onShowWelcomeAgain,
+  autoOpenImportSignal = 0,
+  onAutoOpenImportConsumed,
   onShowToast,
 }) => {
   const [internalTab, setInternalTab] = useState<SimulatorTab>('today');
@@ -224,6 +233,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   const [editingTherapyTarget, setEditingTherapyTarget] = useState<Therapy | null>(null);
   const [isDrugDatabaseOpen, setIsDrugDatabaseOpen] = useState(false);
   const [isBgDiagnosisOpen, setIsBgDiagnosisOpen] = useState(false);
+  const [isResetDemoConfirmOpen, setIsResetDemoConfirmOpen] = useState(false);
   const [isPermissionSheetOpen, setIsPermissionSheetOpen] = useState(false);
   const [notificationPermStatus, setNotificationPermStatus] = useState<
     NotificationPermission | 'unsupported'
@@ -1781,6 +1791,8 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                 onUndoLastRestore={onUndoLastRestore}
                 onImportBackupData={onImportBackupData}
                 onRestoreSampleBackup={onResetSampleData}
+                autoOpenImportSignal={autoOpenImportSignal}
+                onAutoOpenImportConsumed={onAutoOpenImportConsumed}
               />
             )}
 
@@ -1792,6 +1804,8 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                 onOpenPdfReport={() => setIsPdfReportOpen(true)}
                 onOpenProfiles={() => setIsProfileManagerOpen(true)}
                 onOpenBackup={() => setActiveTab('sync')}
+                onStartEmpty={onStartEmpty}
+                onShowWelcomeAgain={onShowWelcomeAgain}
               />
             )}
           </div>
@@ -1922,17 +1936,54 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             <p className={`text-xs ${isDarkTheme ? 'text-slate-300' : 'text-slate-500'}`}>
               Twoje dane zostają w tej przeglądarce. Kopię zapasową zapiszesz w zakładce „Kopia”.
             </p>
-            <button
-              type="button"
-              onClick={onResetSampleData}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors"
-              title="Zamień bieżące dane na przykładowe dane demonstracyjne"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Przywróć dane demonstracyjne</span>
-            </button>
+            <div className="flex flex-wrap gap-2">
+              {onStartEmpty && (
+                <button
+                  type="button"
+                  onClick={onStartEmpty}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors"
+                  title="Usuń obecne leki i dawki i zacznij od pustej bazy"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Zacznij od pustej bazy</span>
+                </button>
+              )}
+              {onShowWelcomeAgain && (
+                <button
+                  type="button"
+                  onClick={onShowWelcomeAgain}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors"
+                  title="Pokaż ponownie ekran wyboru sposobu startu"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Ekran powitalny</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsResetDemoConfirmOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors"
+                title="Zamień bieżące dane na przykładowe dane demonstracyjne"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Przywróć dane demonstracyjne</span>
+              </button>
+            </div>
           </div>
       </div>
+
+      {isResetDemoConfirmOpen && (
+        <DataConfirmDialog
+          title="Przywrócić dane demonstracyjne?"
+          message="Obecne leki, terapie i dawki zostaną zastąpione przykładowymi danymi do testów. Jeśli chcesz zachować obecne dane, najpierw zapisz kopię w zakładce „Kopia”."
+          confirmLabel="Tak, zamień"
+          onCancel={() => setIsResetDemoConfirmOpen(false)}
+          onConfirm={() => {
+            setIsResetDemoConfirmOpen(false);
+            onResetSampleData();
+          }}
+        />
+      )}
 
       {/* Baner testowego przypomnienia o dawce */}
       <NotificationBanner

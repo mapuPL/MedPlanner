@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Cloud,
   CloudUpload,
@@ -54,6 +54,9 @@ interface BackupSyncViewProps {
   onUndoLastRestore?: () => void;
   onImportBackupData: (payload: MedPlanerBackupPayload, mode: 'replace' | 'merge') => void;
   onRestoreSampleBackup?: () => void;
+  /** >0 po wyborze „Wgraj swoją bazę” na ekranie powitalnym — otwórz wybór pliku. */
+  autoOpenImportSignal?: number;
+  onAutoOpenImportConsumed?: () => void;
 }
 
 export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
@@ -69,6 +72,8 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
   onUndoLastRestore,
   onImportBackupData,
   onRestoreSampleBackup,
+  autoOpenImportSignal = 0,
+  onAutoOpenImportConsumed,
 }) => {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [userEmail] = useState<string>('uzytkownik@gmail.com');
@@ -93,6 +98,22 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
   const [importPassword, setImportPassword] = useState('');
   const [importPasswordError, setImportPasswordError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Wejście z ekranu powitalnego („Wgraj swoją bazę”): od razu otwórz wybór
+  // pliku kopii. Gdy przeglądarka zablokuje automatyczne otwarcie, komunikat
+  // prowadzi do przycisku „Przywróć z pliku” na tej samej karcie.
+  useEffect(() => {
+    if (autoOpenImportSignal <= 0) return;
+    setStatusMessage({
+      text: 'Wybierz plik kopii MedPlanera. Przed wgraniem zobaczysz podgląd i wybierzesz, czy zastąpić obecne dane, czy je połączyć.',
+    });
+    const raf = window.requestAnimationFrame(() => {
+      fileInputRef.current?.click();
+      onAutoOpenImportConsumed?.();
+    });
+    return () => window.cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpenImportSignal]);
 
   const currentBounds = getDoseLogDateBounds(doses);
 

@@ -8,6 +8,8 @@ import {
   FileText,
   HardDriveDownload,
   LayoutGrid,
+  Sparkles,
+  Trash2,
   Users,
 } from 'lucide-react';
 
@@ -35,6 +37,8 @@ interface MoreSettingsViewProps {
   onOpenPdfReport: () => void;
   onOpenProfiles: () => void;
   onOpenBackup: () => void;
+  onStartEmpty?: () => void;
+  onShowWelcomeAgain?: () => void;
 }
 
 export const MoreSettingsView: React.FC<MoreSettingsViewProps> = ({
@@ -43,6 +47,8 @@ export const MoreSettingsView: React.FC<MoreSettingsViewProps> = ({
   onOpenPdfReport,
   onOpenProfiles,
   onOpenBackup,
+  onStartEmpty,
+  onShowWelcomeAgain,
 }) => {
   const isDark = prefs.themeChoice === 'dark';
   const isHighContrast = prefs.themeChoice === 'highContrast';
@@ -254,6 +260,48 @@ export const MoreSettingsView: React.FC<MoreSettingsViewProps> = ({
           </label>
         </div>
       </div>
+
+      {(onStartEmpty || onShowWelcomeAgain) && (
+        <div className="space-y-2">
+          <div className={`text-[11px] font-extrabold uppercase tracking-wider px-1 ${sectionLabel}`}>
+            Start i Twoje dane
+          </div>
+          <div className={`rounded-2xl overflow-hidden ${cardClass}`}>
+            {onShowWelcomeAgain && (
+              <button
+                type="button"
+                onClick={onShowWelcomeAgain}
+                className={`w-full min-h-[52px] px-3.5 py-3 flex items-center gap-3 text-left border-b ${dividerClass} hover:opacity-90`}
+              >
+                <Sparkles size={18} className={isHighContrast ? 'text-black' : 'text-teal-600'} />
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-bold">Pokaż ekran powitalny ponownie</div>
+                  <div className={`text-[11px] ${mutedText}`}>
+                    Przykładowa baza, pusta baza albo wgranie własnej kopii
+                  </div>
+                </div>
+                <ChevronRight size={16} className={mutedText} />
+              </button>
+            )}
+            {onStartEmpty && (
+              <button
+                type="button"
+                onClick={onStartEmpty}
+                className="w-full min-h-[52px] px-3.5 py-3 flex items-center gap-3 text-left hover:opacity-90"
+              >
+                <Trash2 size={18} className={isHighContrast ? 'text-black' : 'text-rose-600'} />
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-bold">Zacznij od pustej bazy</div>
+                  <div className={`text-[11px] ${mutedText}`}>
+                    Usuwa obecne leki i dawki z tej przeglądarki — zapytamy o potwierdzenie
+                  </div>
+                </div>
+                <ChevronRight size={16} className={mutedText} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       <p className={`text-[11px] px-1 leading-relaxed ${mutedText}`}>
         Wszystkie ustawienia zapisują się wyłącznie lokalnie w Twojej przeglądarce. Hasło do szyfrowanej kopii nie jest nigdzie przechowywane.
