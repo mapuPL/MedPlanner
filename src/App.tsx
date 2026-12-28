@@ -1,8 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Smartphone,
-  Code2,
-  Download,
   ShieldCheck,
   Users,
   Plus,
@@ -40,7 +37,6 @@ import {
   MEDICATION_TYPE_LABELS,
 } from './utils/medicationLogic';
 import { PhoneSimulator, SimulatorTab } from './components/PhoneSimulator';
-import { ProjectIdxStudio } from './components/ProjectIdxStudio';
 import { MedPlanerBackupPayload, LastBackupMeta } from './components/BackupSyncView';
 import {
   DEFAULT_STAGE3_PREFERENCES,
@@ -52,7 +48,6 @@ import {
   PROFILE_COLOR_PALETTE,
   PROFILE_RELATION_OPTIONS,
 } from './components/ProfileManagerModal';
-import { downloadFlutterProjectZip } from './utils/zipExport';
 
 const INITIAL_PROFILES: FamilyProfile[] = [
   { id: 'self', name: 'Mój profil', relation: 'Główny', avatarColor: '#0F766E' },
@@ -237,7 +232,6 @@ function generateSampleDoses(therapies: Therapy[], medications: Medication[]): D
 }
 
 export default function App() {
-  const [viewMode, setViewMode] = useState<'simulator' | 'code'>('simulator');
   const [simulatorTab, setSimulatorTab] = useState<SimulatorTab>('today');
   const [activeProfileId, setActiveProfileId] = useState<string>(() => {
     try {
@@ -1065,51 +1059,18 @@ export default function App() {
             </div>
           </div>
 
-          {/* Center Zone: Segmented Mode Switcher */}
-          <div className="p-1 bg-slate-100 rounded-xl border border-slate-200/70 flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setViewMode('simulator')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
-                viewMode === 'simulator'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Smartphone className="w-3.5 h-3.5 text-teal-700" />
-              <span>Symulator</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('code')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
-                viewMode === 'code'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Code2 className="w-3.5 h-3.5 text-teal-700" />
-              <span>Kod Flutter</span>
-            </button>
-          </div>
-
-          {/* Right Zone: Primary Export Action (Always visible, compact icon on narrow viewports) */}
-          <button
-            type="button"
-            onClick={downloadFlutterProjectZip}
-            className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 min-h-[40px] min-w-[40px] rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold transition-colors shrink-0"
-            title="Pobierz kompletny projekt Flutter jako ZIP"
-            aria-label="Pobierz kompletny projekt Flutter jako ZIP"
+          {/* Right Zone: link do strony produktu */}
+          <a
+            href="/landing.html"
+            className="inline-flex items-center justify-center px-3.5 py-2 min-h-[40px] rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold transition-colors shrink-0 whitespace-nowrap"
           >
-            <Download className="w-4 h-4 shrink-0" />
-            <span className="hidden md:inline whitespace-nowrap">Pobierz .ZIP</span>
-          </button>
+            O aplikacji
+          </a>
         </div>
       </header>
 
       {/* Main Content */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6">
-        {viewMode === 'simulator' ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             {/* Mobile Simulator Column */}
             <div className="lg:col-span-6 flex justify-center">
@@ -1497,9 +1458,6 @@ export default function App() {
               </div>
             </aside>
           </div>
-        ) : (
-          <ProjectIdxStudio />
-        )}
       </main>
 
       {/* Sidebar Profile Manager Modal */}
