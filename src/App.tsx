@@ -11,6 +11,8 @@ import {
   AlertCircle,
   SlidersHorizontal,
   FileText,
+  Smartphone,
+  Download,
 } from 'lucide-react';
 import {
   Therapy,
@@ -232,7 +234,7 @@ function generateSampleDoses(therapies: Therapy[], medications: Medication[]): D
 }
 
 export default function App() {
-  const [simulatorTab, setSimulatorTab] = useState<SimulatorTab>('today');
+  const [appTab, setAppTab] = useState<SimulatorTab>('today');
   const [activeProfileId, setActiveProfileId] = useState<string>(() => {
     try {
       return localStorage.getItem('medplaner_selected_profile') || 'all';
@@ -1054,26 +1056,36 @@ export default function App() {
                 MedPlaner
               </span>
               <span className="text-[11px] text-slate-500 font-medium hidden sm:block mt-1">
-                Terapie · Domowa Apteczka · Offline SQLite
+                Terapie · Domowa apteczka · Dane w tej przeglądarce
               </span>
             </div>
           </div>
 
-          {/* Right Zone: link do strony produktu */}
-          <a
-            href="/landing.html"
-            className="inline-flex items-center justify-center px-3.5 py-2 min-h-[40px] rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold transition-colors shrink-0 whitespace-nowrap"
-          >
-            O aplikacji
-          </a>
+          {/* Prawa strona: pobranie aplikacji mobilnej i strona produktu */}
+          <div className="flex items-center gap-2 shrink-0">
+            <a
+              href="/landing.html"
+              className="hidden sm:inline-flex items-center justify-center px-3.5 py-2 min-h-[44px] rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-sm font-bold transition-colors whitespace-nowrap"
+            >
+              O aplikacji
+            </a>
+            <a
+              href="/landing.html#pobierz"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[44px] rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold transition-colors whitespace-nowrap"
+            >
+              <Smartphone className="w-4 h-4 shrink-0" />
+              <span className="hidden md:inline">Pobierz aplikację na swój telefon</span>
+              <span className="md:hidden">Pobierz aplikację</span>
+            </a>
+          </div>
         </div>
       </header>
 
       {/* Main Content */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Mobile Simulator Column */}
-            <div className="lg:col-span-6 flex justify-center">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Główna kolumna aplikacji */}
+            <div className="lg:col-span-7 min-w-0">
               <PhoneSimulator
                 therapies={therapies}
                 medications={medications}
@@ -1092,8 +1104,8 @@ export default function App() {
                 onDismissBackupReminderBanner={() => setBackupReminderShownAtIso(new Date().toISOString())}
                 onBackupCompleted={handleBackupCompleted}
                 onUndoLastRestore={handleUndoLastRestore}
-                activeTab={simulatorTab}
-                onTabChange={setSimulatorTab}
+                activeTab={appTab}
+                onTabChange={setAppTab}
                 onSelectProfile={setActiveProfileId}
                 onCreateProfile={handleCreateProfileData}
                 onUpdateProfile={handleUpdateProfile}
@@ -1123,9 +1135,37 @@ export default function App() {
               />
             </div>
 
-            {/* Companion Desktop Panel */}
-            <aside className="lg:col-span-6 space-y-4">
-              {/* Quick Clinical Telemetry Summary */}
+            {/* Panel boczny: podsumowanie, osoby, zapasy */}
+            <aside className="lg:col-span-5 space-y-4 lg:sticky lg:top-24">
+              {/* Zachęta do pobrania aplikacji mobilnej */}
+              <div className="bg-teal-800 rounded-2xl p-5 shadow-2xs text-white">
+                <div className="flex items-start gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+                    <Smartphone className="w-6 h-6" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-base font-extrabold leading-tight">
+                      Pobierz aplikację na swój telefon
+                    </h2>
+                    <p className="text-sm text-teal-50 mt-1 leading-snug">
+                      Przypomnienia o dawkach działają na telefonie także bez internetu —
+                      alarm odezwie się o właściwej godzinie, nawet gdy nie masz otwartej strony.
+                    </p>
+                  </div>
+                </div>
+                <a
+                  href="/landing.html#pobierz"
+                  className="mt-4 w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white hover:bg-teal-50 text-teal-900 text-sm font-extrabold transition-colors"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>Pobierz aplikację na telefon</span>
+                </a>
+                <p className="text-xs text-teal-100 mt-2.5 leading-snug">
+                  Zobaczysz krótką instrukcję krok po kroku. Wersja w przeglądarce działa dalej bez zmian.
+                </p>
+              </div>
+
+              {/* Podsumowanie terapii i apteczki */}
               <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs">
                 <div className="flex items-start justify-between gap-4">
                   <div>
@@ -1136,7 +1176,7 @@ export default function App() {
                       Wspólna apteczka i realizacja dawek
                     </h2>
                     <p className="text-xs text-slate-500 mt-1">
-                      Każde odhaczenie dawki w symulatorze automatycznie pomniejsza stan opakowania.
+                      Każde odhaczenie dawki automatycznie pomniejsza stan opakowania.
                     </p>
                   </div>
                   <button
@@ -1402,14 +1442,14 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => {
-                        setSimulatorTab('cabinet');
+                        setAppTab('cabinet');
                         if (typeof window !== 'undefined' && window.innerWidth < 1024) {
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }
                       }}
                       className="text-xs font-bold text-teal-700 hover:underline whitespace-nowrap"
                     >
-                      Otwórz apteczkę w symulatorze &rarr;
+                      Przejdź do apteczki &rarr;
                     </button>
                   </div>
                 </div>

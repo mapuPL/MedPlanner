@@ -21,8 +21,6 @@ import {
   Cloud,
   Trash2,
   Database,
-  Lock,
-  Unlock,
   HelpCircle,
   Volume2,
   Package,
@@ -245,9 +243,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   } | null>(null);
   const [confirmDeleteTherapyTarget, setConfirmDeleteTherapyTarget] = useState<Therapy | null>(null);
 
-  // Background / Locked Phone Simulation
-  const [isPhoneLocked, setIsPhoneLocked] = useState(false);
-  const [bgCountdown, setBgCountdown] = useState<number | null>(null);
+  // Testowe przypomnienie pokazywane jako baner na stronie
   const [incomingNotificationDose, setIncomingNotificationDose] = useState<DoseItem | null>(null);
   const [incomingNotificationIsTest, setIncomingNotificationIsTest] = useState(false);
 
@@ -491,7 +487,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
     }, 4000);
   };
 
-  const handleTriggerSimulatedAlarm = () => {
+  const handleTestReminder = () => {
     const target =
       dosesForSelectedDay.find((d) => d.status === 'pending' || d.status === 'snoozed') ||
       dosesForSelectedDay[0];
@@ -503,31 +499,6 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
     } else {
       onShowToast?.('Dodaj najpierw lek, aby przetestować powiadomienie.');
     }
-  };
-
-  const handleStartBackgroundTest = () => {
-    setIsPhoneLocked(true);
-    setBgCountdown(5);
-    const target =
-      dosesForSelectedDay.find((d) => d.status === 'pending' || d.status === 'snoozed') ||
-      dosesForSelectedDay[0];
-
-    let remaining = 5;
-    const interval = setInterval(() => {
-      remaining -= 1;
-      if (remaining > 0) {
-        setBgCountdown(remaining);
-      } else {
-        clearInterval(interval);
-        setBgCountdown(null);
-        playGentleChime();
-        if (target) {
-          setIncomingNotificationIsTest(true);
-          setIncomingNotificationDose(target);
-          triggerNativeDesktopNotification(target, true);
-        }
-      }
-    }, 1000);
   };
 
   // Ring geometry for SVG Adherence Ring
@@ -711,133 +682,20 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   };
 
   return (
-    <div className="flex flex-col items-center w-full">
-      {/* Compact Simulator Utility Strip */}
-      <div className="w-full max-w-[400px] mb-3 flex items-center justify-between gap-2 px-1">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleStartBackgroundTest}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-semibold transition-colors"
-            title="Zablokuj ekran i przetestuj powiadomienie za 5s"
-          >
-            <Lock className="w-3.5 h-3.5 text-teal-300" />
-            <span>{bgCountdown !== null ? `Alarm za ${bgCountdown}s` : 'Test w tle (5s)'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleTriggerSimulatedAlarm}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-semibold transition-colors"
-            title="Wyślij testowe powiadomienie teraz"
-          >
-            <BellRing className="w-3.5 h-3.5" />
-            <span>Alarm</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setIsBgDiagnosisOpen(true)}
-            className="p-2 text-slate-500 hover:text-teal-700 hover:bg-white rounded-xl transition-colors"
-            title="Diagnostyka powiadomień w tle"
-          >
-            <HelpCircle className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onResetSampleData}
-            className="p-2 text-slate-500 hover:text-slate-900 hover:bg-white rounded-xl transition-colors"
-            title="Przywróć dane demonstracyjne"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Dawko-inspired Refined Mobile Device Frame */}
-      <div className="relative w-full max-w-[400px] rounded-[46px] bg-[#161B22] p-3 shadow-[0_24px_60px_-15px_rgba(15,23,42,0.28)] ring-1 ring-slate-800/80">
-        {/* Dynamic Island Speaker Pill */}
-        <div className="absolute top-5 left-1/2 -translate-x-1/2 w-24 h-5 bg-black rounded-full z-40 flex items-center justify-end pr-2">
-          <div className="w-2 h-2 rounded-full bg-slate-800 ring-1 ring-slate-700" />
-        </div>
-
-        {/* Screen Container */}
-        <div
-          className={`relative w-full rounded-[36px] overflow-hidden flex flex-col h-[752px] ${
-            isHighContrast
-              ? 'bg-white border-4 border-black text-black'
-              : isDarkTheme
-                ? 'bg-[#0F171A] border border-slate-700 text-slate-100'
-                : 'bg-[#F5F7F8] border border-slate-200/80'
-          } ${isSimpleMode ? 'text-[15px]' : ''}`}
-        >
-          {/* Device Status Bar */}
+    <div className="w-full min-w-0 pb-20 sm:pb-0">
+      {/* Kontener aplikacji www (bez ramki telefonu) */}
+      <div
+        className={`relative w-full rounded-3xl overflow-hidden flex flex-col shadow-2xs ${
+          isHighContrast
+            ? 'bg-white border-4 border-black text-black'
+            : isDarkTheme
+              ? 'bg-[#0F171A] border border-slate-700 text-slate-100'
+              : 'bg-[#F5F7F8] border border-slate-200/80'
+        } ${isSimpleMode ? 'text-[15px]' : ''}`}
+      >
+          {/* Nagłówek aplikacji */}
           <div
-            className={`pt-3 px-7 pb-1.5 flex items-center justify-between text-[11px] font-bold shrink-0 select-none tabular-nums ${
-              isHighContrast
-                ? 'bg-white text-black'
-                : isDarkTheme
-                  ? 'bg-[#141E22] text-slate-200'
-                  : 'bg-white text-slate-800'
-            }`}
-          >
-            <span>09:41</span>
-            <div className="flex items-center gap-1.5">
-              <span>5G</span>
-              <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
-              <span>100%</span>
-            </div>
-          </div>
-
-          {/* Realistic Lock Screen Overlay (Background Test Mode) */}
-          {isPhoneLocked && (
-            <div className="absolute inset-0 z-30 bg-slate-950 text-white flex flex-col justify-between p-6">
-              <div className="flex items-center justify-between text-xs text-slate-400 pt-5">
-                <span className="flex items-center gap-1.5 font-medium">
-                  <Lock className="w-3.5 h-3.5 text-teal-400" /> Ekran zablokowany
-                </span>
-                <span className="tabular-nums">100%</span>
-              </div>
-
-              <div className="text-center my-auto space-y-2">
-                <div className="text-5xl font-light tracking-tight text-white tabular-nums">
-                  {new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}
-                </div>
-                <div className="text-xs text-teal-200/90 font-medium capitalize">
-                  {new Date().toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' })}
-                </div>
-
-                {bgCountdown !== null ? (
-                  <div className="mt-6 mx-auto max-w-[240px] p-4 rounded-3xl bg-white/10 border border-white/15 backdrop-blur-md space-y-1">
-                    <div className="text-xs font-semibold text-teal-300">Budzenie alarmu w tle</div>
-                    <div className="text-3xl font-black text-white tabular-nums">{bgCountdown} s</div>
-                    <p className="text-[11px] text-slate-300 leading-snug">
-                      System Android wybudzi powiadomienie przez exactAllowWhileIdle.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="mt-5 p-3.5 rounded-2xl bg-white/10 border border-white/15 text-xs text-slate-200 max-w-[240px] mx-auto">
-                    Powiadomienie zostało wyzwolone w pasku systemowym.
-                  </div>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsPhoneLocked(false)}
-                className="w-full py-3 px-4 bg-white/15 hover:bg-white/25 border border-white/20 rounded-2xl text-xs font-bold text-white flex items-center justify-center gap-2 transition-colors"
-              >
-                <Unlock className="w-4 h-4 text-teal-300" />
-                Odblokuj telefon
-              </button>
-            </div>
-          )}
-
-          {/* Clean iOS-inspired App Header */}
-          <div
-            className={`px-5 pt-2 pb-3 border-b shrink-0 ${
+            className={`px-4 sm:px-6 py-4 border-b shrink-0 sm:order-1 ${
               isHighContrast
                 ? 'bg-white border-b-2 border-black'
                 : isDarkTheme
@@ -879,6 +737,31 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleTestReminder}
+                  aria-label="Test przypomnienia"
+                  title="Pokaż testowe przypomnienie o dawce"
+                  className="px-2 py-1.5 text-amber-900 bg-amber-100 hover:bg-amber-200 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors"
+                >
+                  <BellRing className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">Test przypomnienia</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsBgDiagnosisOpen(true)}
+                  aria-label="Pomoc: powiadomienia"
+                  title="Pomoc: jak działają powiadomienia"
+                  className={`p-1.5 rounded-xl transition-colors ${
+                    isHighContrast
+                      ? 'border-2 border-black text-black bg-white'
+                      : isDarkTheme
+                        ? 'text-slate-200 hover:bg-slate-700'
+                        : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <HelpCircle className="w-4 h-4" />
+                </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('more')}
@@ -968,8 +851,8 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             )}
           </div>
 
-          {/* Main Scrollable Screen Content */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3.5 no-scrollbar">
+          {/* Treść strony — przewija się cała strona */}
+          <div className="p-4 sm:p-6 pb-24 sm:pb-6 space-y-4 sm:order-3">
             {/* TAB 1: DZIŚ (DAWKO-INSPIRED TODAY VIEW) */}
             {activeTab === 'today' && medications.length === 0 && (
               <div className="bg-white rounded-3xl border border-slate-200/80 p-6 text-center space-y-4 my-6 shadow-2xs">
@@ -1916,7 +1799,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
           {/* Segmented switcher inside MedsHub when 4-tab mode is active */}
           {use4Tabs && (activeTab === 'cabinet' || activeTab === 'therapies') && (
             <div
-              className={`px-4 py-2 border-t flex gap-2 shrink-0 ${
+              className={`px-4 sm:px-6 py-3 border-t flex gap-2 shrink-0 sm:order-4 ${
                 isHighContrast
                   ? 'bg-white border-t-2 border-black'
                   : isDarkTheme
@@ -1957,10 +1840,10 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             </div>
           )}
 
-          {/* Switchable 4-Tab or 5-Tab Bottom Navigation Bar (44px+ targets) */}
+          {/* Nawigacja zakładek: u góry na szerokim ekranie, na dole ekranu na telefonie */}
           <nav
-            aria-label="Dolna nawigacja aplikacji MedPlaner"
-            className={`px-2 py-1.5 grid shrink-0 ${
+            aria-label="Nawigacja aplikacji MedPlaner"
+            className={`fixed bottom-0 inset-x-0 z-40 px-2 py-1.5 grid shrink-0 shadow-[0_-8px_24px_rgba(15,23,42,0.10)] sm:static sm:shadow-none sm:order-2 sm:border-b sm:px-4 ${
               use4Tabs ? 'grid-cols-4' : 'grid-cols-5'
             } ${
               isHighContrast
@@ -1999,7 +1882,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                   aria-label={tab.label}
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => setActiveTab(tab.id as SimulatorTab)}
-                  className={`relative min-h-[46px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors ${
+                  className={`relative min-h-[46px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 rounded-xl px-1 sm:px-3 transition-colors ${
                     isActive
                       ? isHighContrast
                         ? 'text-black font-black underline underline-offset-4'
@@ -2021,15 +1904,37 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                       </span>
                     )}
                   </div>
-                  <span className="text-[10px] leading-tight">{tab.label}</span>
+                  <span className="text-[10px] sm:text-sm leading-tight">{tab.label}</span>
                 </button>
               );
             })}
           </nav>
-        </div>
+
+          <div
+            className={`px-4 sm:px-6 py-4 border-t flex flex-wrap sm:order-5 items-center justify-between gap-3 ${
+              isHighContrast
+                ? 'bg-white border-t-2 border-black'
+                : isDarkTheme
+                  ? 'bg-[#141E22] border-slate-700'
+                  : 'bg-white border-slate-200/70'
+            }`}
+          >
+            <p className={`text-xs ${isDarkTheme ? 'text-slate-300' : 'text-slate-500'}`}>
+              Twoje dane zostają w tej przeglądarce. Kopię zapasową zapiszesz w zakładce „Kopia”.
+            </p>
+            <button
+              type="button"
+              onClick={onResetSampleData}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors"
+              title="Zamień bieżące dane na przykładowe dane demonstracyjne"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Przywróć dane demonstracyjne</span>
+            </button>
+          </div>
       </div>
 
-      {/* Interactive Notification Banner Simulator */}
+      {/* Baner testowego przypomnienia o dawce */}
       <NotificationBanner
         dose={incomingNotificationDose}
         profileName={
@@ -2490,7 +2395,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
         activeProfileId={activeProfileId}
       />
 
-      {/* Background Notification Diagnosis & Settings Modal */}
+      {/* Pomoc: jak działają przypomnienia */}
       {isBgDiagnosisOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
@@ -2501,10 +2406,10 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base font-extrabold text-slate-900 leading-tight">
-                    Działanie powiadomień w tle
+                    Jak działają przypomnienia
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Dlaczego alarmy dzwonią nawet przy zamkniętej aplikacji
+                    Co warto wiedzieć o powiadomieniach w przeglądarce
                   </p>
                 </div>
               </div>
@@ -2521,27 +2426,27 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
               <div className="p-3 bg-teal-50 border border-teal-200 rounded-2xl text-teal-950 space-y-1">
                 <div className="font-bold flex items-center gap-1.5 text-teal-800">
                   <CheckCircle2 className="w-4 h-4 text-teal-600" />
-                  Automatyczne planowanie dokładnych alarmów
+                  Przypomnienia w tej przeglądarce
                 </div>
                 <p className="text-xs">
-                  Każde dodanie leku lub przywrócenie kopii zapasowej automatycznie planuje dokładne przypomnienia na kolejne 7 dni.
+                  Po włączeniu powiadomień przeglądarka może pokazać przypomnienie o dawce. Najpewniej działa to, gdy strona MedPlanera jest otwarta.
                 </p>
               </div>
 
               <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl text-amber-950 space-y-1.5">
                 <div className="font-bold flex items-center gap-1.5 text-amber-800">
                   <AlertCircle className="w-4 h-4 text-amber-600" />
-                  Ustawienia systemu Android (Doze Mode):
+                  Jeśli przypomnienie się nie pokazuje:
                 </div>
                 <ul className="text-xs space-y-1 pl-2 list-disc list-inside">
                   <li>
-                    <strong>Alarmy i przypomnienia:</strong> włączone dla MedPlaner w Android 12–15.
+                    <strong>Zgoda przeglądarki:</strong> sprawdź, czy powiadomienia dla tej strony są dozwolone.
                   </li>
                   <li>
-                    <strong>Samsung:</strong> Bateria &rarr; „Nieograniczone” (Unrestricted).
+                    <strong>Tryb oszczędzania energii:</strong> na telefonie może opóźniać powiadomienia przeglądarki.
                   </li>
                   <li>
-                    <strong>Xiaomi / POCO:</strong> włącz „Autostart” i brak oszczędzania baterii.
+                    <strong>Na co dzień:</strong> do przypomnień o lekach najwygodniejsza jest aplikacja mobilna MedPlaner.
                   </li>
                 </ul>
               </div>
@@ -2553,7 +2458,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                     Notification.requestPermission().then((res) => {
                       if (res === 'granted') {
                         new Notification('MedPlaner: Powiadomienia włączone', {
-                          body: 'Alarmy będą pojawiać się w pasku systemowym urządzenia.',
+                          body: 'Przypomnienia o dawkach będą pojawiać się w tej przeglądarce.',
                         });
                       }
                     });
